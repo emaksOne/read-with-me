@@ -852,6 +852,9 @@ body.resizing .viewer-container { pointer-events: none; }
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
 
-/* Dark pages: a medium, translucent selection tint keeps the cream canvas text readable
-   (the text layer's own glyphs are transparent and can't be recolored without misaligning). */
-:root[data-theme="dark"] .textLayer ::selection { background: rgb(60 120 220 / 0.55); }
+/* Dark pages: the selection tint is a light, opaque blue and the text layer is blended
+   with `difference` (as with highlights): blue over the dark paper, near-black where the
+   cream canvas text sits under it. The layer's own glyphs stay transparent. */
+:root[data-theme="dark"] .textLayer { mix-blend-mode: difference; }
+:root[data-theme="dark"] .textLayer ::selection { background: #9cc3f5; color: transparent; }
+:root[data-theme="dark"] .textLayer br::selection { background: transparent; }
