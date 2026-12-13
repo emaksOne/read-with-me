@@ -52,6 +52,7 @@ const conversation = createConversation({
   form: document.getElementById("composer"),
   input: document.getElementById("composer-input"),
   sendButton: document.getElementById("composer-send"),
+  stopButton: document.getElementById("composer-stop"),
   getPageContext: () => viewer.pageContext(),
   onSent: () => chats.refresh(),
 });

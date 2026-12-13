@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from typing import Any
 
@@ -7,53 +6,8 @@ from fastapi.testclient import TestClient
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta, TextPart
+from tests.chat_helpers import add_book, ask, history, new_chat
 from tests.fake_provider import FakeProvider
-from tests.pdf_fixtures import text_pdf
-
-
-def add_book(client: TestClient, title: str = "Deep Learning", pages: int = 3) -> Any:
-    pdf = text_pdf([f"Text of page {n}." for n in range(1, pages + 1)], title=title)
-    response = client.post("/api/books", files={"file": ("book.pdf", pdf, "application/pdf")})
-    assert response.status_code == 201
-    return response.json()
-
-
-def new_chat(client: TestClient, book_id: int) -> Any:
-    response = client.post(f"/api/books/{book_id}/chats")
-    assert response.status_code == 201
-    return response.json()
-
-
-def ask(
-    client: TestClient,
-    chat_id: int,
-    content: str = "What is a gradient?",
-    current_page: int = 1,
-    current_page_text: str = "Text of page 1.",
-) -> list[tuple[str, Any]]:
-    """Sends a message and returns the reply's SSE events as (event, data) pairs."""
-    with client.stream(
-        "POST",
-        f"/api/chats/{chat_id}/messages",
-        json={
-            "content": content,
-            "current_page": current_page,
-            "current_page_text": current_page_text,
-        },
-    ) as response:
-        assert response.status_code == 200, response.read()
-        assert response.headers["content-type"].startswith("text/event-stream")
-        return parse_sse(response.read().decode())
-
-
-def parse_sse(body: str) -> list[tuple[str, Any]]:
-    events = []
-    for block in body.split("\n\n"):
-        if not block.strip():
-            continue
-        fields = dict(line.split(": ", 1) for line in block.splitlines())
-        events.append((fields["event"], json.loads(fields["data"])))
-    return events
 
 
 def test_the_reply_streams_as_text_events_and_ends_with_done(
@@ -69,12 +23,6 @@ def test_the_reply_streams_as_text_events_and_ends_with_done(
         ("text", {"text": "is a vector."}),
         ("done", {}),
     ]
-
-
-def history(client: TestClient, chat_id: int) -> list[tuple[str, str, str]]:
-    response = client.get(f"/api/chats/{chat_id}/messages")
-    assert response.status_code == 200
-    return [(m["role"], m["content"], m["status"]) for m in response.json()]
 
 
 def test_both_messages_persist_across_a_restart(

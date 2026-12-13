@@ -8,9 +8,16 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
-from read_with_me.chat_service import NEW_CHAT_TITLE, ChatNotFoundError, ChatService
+from read_with_me.chat_service import (
+    NEW_CHAT_TITLE,
+    ChatNotFoundError,
+    ChatService,
+    ReplyEvent,
+    ReplyInProgressError,
+    Stopped,
+)
 from read_with_me.config import Model
-from read_with_me.provider import Done, ProviderError, ProviderEvent, SessionStarted, TextDelta
+from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta
 from read_with_me.storage import Chat, Message, MessageStatus, PageOutOfRangeError, Role, Storage
 
 router = APIRouter(prefix="/api")
@@ -124,7 +131,7 @@ class MessageIn(BaseModel):
     current_page_text: Annotated[str, Field(max_length=MAX_PAGE_TEXT_LENGTH)] = ""
 
 
-def _sse(event: ProviderEvent) -> str:
+def _sse(event: ReplyEvent) -> str:
     name: str
     data: dict[str, Any]
     match event:
@@ -134,6 +141,8 @@ def _sse(event: ProviderEvent) -> str:
             name, data = "session", {"session_id": session_id}
         case Done():
             name, data = "done", {}
+        case Stopped():
+            name, data = "stopped", {}
         case ProviderError(kind, message, reset_at):
             name, data = "error", {"kind": kind, "message": message, "reset_at": reset_at}
     return f"event: {name}\ndata: {json.dumps(data)}\n\n"
@@ -142,7 +151,7 @@ def _sse(event: ProviderEvent) -> str:
 @router.post("/chats/{chat_id}/messages")
 async def send_message(request: Request, chat_id: int, message: MessageIn) -> StreamingResponse:
     """Sends the reader's message; the reply streams back as Server-Sent Events:
-    text, session, then done or error."""
+    text, session, then done, error or stopped. Refused with 409 while any reply is in progress."""
     service: ChatService = request.app.state.chat_service
     try:
         events = service.send(
@@ -151,6 +160,10 @@ async def send_message(request: Request, chat_id: int, message: MessageIn) -> St
             current_page=message.current_page,
             current_page_text=message.current_page_text,
         )
+    except ReplyInProgressError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Another reply is in progress. Wait for it or stop it."
+        ) from None
     except ChatNotFoundError:
         raise _chat_not_found() from None
     except PageOutOfRangeError as error:

@@ -155,9 +155,9 @@ While reading I can select text and click **"Add to chat"**, or click a screensh
 - `GET /api/books`, `POST /api/books` (multipart upload), `GET /api/books/{id}`, `PATCH /api/books/{id}` (last_page, active_chat_id), `DELETE /api/books/{id}`, `GET /api/books/{id}/file` (the PDF).
 - `GET /api/books/{id}/chats`, `POST /api/books/{id}/chats`, `PATCH /api/chats/{id}` (title, model), `DELETE /api/chats/{id}`, `GET /api/chats/{id}/messages` (with their artifacts).
 - `POST /api/chats/{id}/artifacts` (text: JSON with text + page; screenshot: multipart PNG + page), `GET /api/chats/{id}/artifacts?pending=true`, `DELETE /api/artifacts/{id}` (only while pending; sent artifacts return 409), `GET /api/artifacts/{id}/image`.
-- `POST /api/chats/{id}/messages` with `{content, current_page, current_page_text}` → SSE stream of `text`, `session`, `error`, `done` events. Attaches all of the chat's pending artifacts to the new user message. Returns 409 if another reply is in progress.
-- `POST /api/replies/stop` — cancels the reply in progress.
-- `GET /api/status` — whether a reply is in progress (so the UI can disable Send across tabs and reloads).
+- `POST /api/chats/{id}/messages` with `{content, current_page, current_page_text}` → SSE stream of `text`, `session`, `error`, `done`, `stopped` events. Attaches all of the chat's pending artifacts to the new user message. Returns 409 if another reply is in progress.
+- `POST /api/replies/stop` with optional `{chat_id}` — cancels the reply in progress (409 if it belongs to another chat than the one named); the reply keeps running if the browser that sent it disconnects.
+- `GET /api/status` → `{replying, chat_id}` — whether a reply is in progress, and in which chat (so the UI can disable Send across tabs and reloads, and offer Stop in that chat).
 - The current page text is sent by the browser (from pdf.js) rather than recomputed on the server, so it matches exactly what the reader sees.
 
 ### Frontend behaviors

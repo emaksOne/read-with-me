@@ -1,8 +1,13 @@
 // The active chat's conversation: its message history, and the composer that sends a
-// question and streams the reply in as Server-Sent Events. One reply at a time.
+// question and streams the reply in as Server-Sent Events. Only one reply is in
+// progress across the whole app: every tab polls GET /api/status, so Send stays
+// disabled everywhere (also after a reload) and the replying chat offers Stop.
 
 import { errorMessage } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
+
+const STATUS_POLL_MS = 1500;
+const IDLE = { replying: false, chat_id: null };
 
 const ERROR_NOTES = {
   not_logged_in: "Claude is not logged in. Run `claude` in a terminal and log in, then try again.",
@@ -40,17 +45,34 @@ async function* readEvents(response) {
 /**
  * Wires the conversation to its DOM. getPageContext() resolves to { page, text } for
  * the page the reader is on; onSent(chatId) runs once the server accepted a message
- * (it may have renamed the chat). Returns { show(chatId | null) }.
+ * (it may have renamed the chat), also when the message was sent from another tab.
+ * Returns { show(chatId | null) }.
  */
 export function createConversation(elements) {
-  const { scroller, list, noMessages, errorBox, form, input, sendButton, getPageContext, onSent } =
-    elements;
+  const {
+    scroller,
+    list,
+    noMessages,
+    errorBox,
+    form,
+    input,
+    sendButton,
+    stopButton,
+    getPageContext,
+    onSent,
+  } = elements;
 
   let chatId = null;
   // Bumped by show(), so a history that arrives for a chat no longer shown is dropped.
   let generation = 0;
-  // The reply being streamed: { chatId, bubble }, kept so switching tabs and back shows it.
+  // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
+  // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
   let streaming = null;
+  // The reply in progress anywhere in the app, as GET /api/status last reported it.
+  let remote = IDLE;
+  // Bumped whenever this tab learns the status first-hand, so a poll already in flight
+  // cannot bring back what it knew before.
+  let statusEpoch = 0;
 
   function showError(message) {
     errorBox.textContent = message;
@@ -58,7 +80,12 @@ export function createConversation(elements) {
   }
 
   function updateControls() {
-    sendButton.disabled = chatId === null || streaming !== null;
+    const stoppable =
+      chatId !== null &&
+      (streaming ? streaming.accepted && streaming.chatId === chatId : remote.chat_id === chatId);
+    sendButton.disabled = chatId === null || streaming !== null || remote.replying;
+    sendButton.hidden = stoppable;
+    stopButton.hidden = !stoppable;
     noMessages.hidden = list.children.length > 0;
   }
 
@@ -121,7 +148,15 @@ export function createConversation(elements) {
     }
     if (token !== generation) return;
     list.replaceChildren(...messages.map(renderMessage));
-    if (streaming?.chatId === id) list.append(streaming.bubble);
+    if (streaming?.chatId === id) {
+      list.append(streaming.bubble);
+    } else if (remote.chat_id === id) {
+      // Another tab (or this one before a reload) is streaming here: its text is not
+      // ours to show, so a placeholder stands in until it is saved.
+      const placeholder = bubble("assistant", "");
+      placeholder.classList.add("streaming");
+      list.append(placeholder);
+    }
     updateControls();
     scrollToBottom();
   }
@@ -143,7 +178,7 @@ export function createConversation(elements) {
       if (follow && chatId === id) scrollToBottom();
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
-    streaming = { chatId: id, bubble: assistant };
+    streaming = { chatId: id, bubble: assistant, accepted: false };
     updateControls();
     showError("");
     const context = await getPageContext();
@@ -172,10 +207,15 @@ export function createConversation(elements) {
       if (chatId === id) {
         showError(`Could not send the message: ${describe(error)}`);
       }
+      // A 409 means another tab's reply is in progress: learn about it now.
+      pollStatus();
       return;
     }
 
     // Accepted: the message is saved, so it leaves the composer.
+    streaming.accepted = true;
+    remote = { replying: true, chat_id: id };
+    statusEpoch++;
     input.value = "";
     if (chatId === id) {
       list.append(bubble("user", content), assistant);
@@ -193,6 +233,9 @@ export function createConversation(elements) {
         } else if (event === "error") {
           finished = true;
           addNote(assistant, "error", data.message || ERROR_NOTES[data.kind] || ERROR_NOTES.other);
+        } else if (event === "stopped") {
+          finished = true;
+          addNote(assistant, "stopped", "Stopped.");
         } else if (event === "done") {
           finished = true;
         }
@@ -208,14 +251,71 @@ export function createConversation(elements) {
       }
       assistant.classList.remove("streaming");
       streaming = null;
+      // The stream ends only once the reply is saved, so the app is free again.
+      if (remote.chat_id === id) {
+        remote = IDLE;
+        statusEpoch++;
+      }
       updateControls();
     }
+  }
+
+  async function stop() {
+    if (chatId === null) return;
+    stopButton.disabled = true;
+    try {
+      const response = await fetch("/api/replies/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId }),
+      });
+      if (!response.ok) throw new Error(await errorMessage(response));
+    } catch (error) {
+      showError(`Could not stop the reply: ${describe(error)}`);
+    } finally {
+      stopButton.disabled = false;
+      // This tab's own stream ends with a "stopped" event; another tab's reply is
+      // picked up from the status.
+      pollStatus();
+    }
+  }
+
+  let polling = false;
+  async function pollStatus() {
+    if (polling) return;
+    polling = true;
+    const epoch = statusEpoch;
+    let next;
+    try {
+      const response = await fetch("/api/status");
+      if (!response.ok) return;
+      next = await response.json();
+    } catch {
+      return; // offline: keep the last known status and try again on the next tick
+    } finally {
+      polling = false;
+    }
+    if (epoch !== statusEpoch) return;
+    const before = remote;
+    remote = next;
+    if (next.chat_id !== before.chat_id && streaming === null) {
+      // A reply started from another tab: its message may have renamed its chat.
+      if (next.chat_id !== null) onSent(next.chat_id);
+      // The shown chat gained a message from elsewhere, or its reply was saved.
+      if (chatId !== null && (chatId === before.chat_id || chatId === next.chat_id)) {
+        show(chatId);
+        return;
+      }
+    }
+    updateControls();
   }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     send();
   });
+
+  stopButton.addEventListener("click", stop);
 
   input.addEventListener("keydown", (event) => {
     // Shift+Enter inserts a newline; Enter while an IME is composing confirms the text.
@@ -224,6 +324,11 @@ export function createConversation(elements) {
     if (!sendButton.disabled) form.requestSubmit();
   });
 
+  setInterval(pollStatus, STATUS_POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) pollStatus();
+  });
+  pollStatus();
   updateControls();
   return { show };
 }

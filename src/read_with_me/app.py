@@ -13,6 +13,7 @@ from read_with_me.chats_api import router as chats_router
 from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
 from read_with_me.provider import ChatProvider
+from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -28,17 +29,21 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
         app.state.storage = storage
         app.state.books_dir = config.data_dir / "books"
         app.state.default_model = config.default_model
-        app.state.chat_service = ChatService(
+        chat_service = ChatService(
             storage, chat_provider, app.state.books_dir, web_search=config.web_search
         )
+        app.state.chat_service = chat_service
         try:
             yield
         finally:
+            # A reply still running at shutdown is saved as stopped before storage closes.
+            await chat_service.stop()
             storage.close()
 
     app = FastAPI(title="Read With Me", lifespan=lifespan)
     app.include_router(books_router)
     app.include_router(chats_router)
+    app.include_router(replies_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

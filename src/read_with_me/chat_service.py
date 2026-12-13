@@ -3,12 +3,16 @@
 It persists the user message (auto-naming a new chat from it), builds the prompt,
 streams the provider's events to the caller, keeps the provider session id on the
 chat for the next message, and persists the reply however it ends.
+
+Only one reply is in progress across the app. It runs as its own task, so it keeps
+going (and is saved) if the browser that asked drops the connection; stop() cancels it.
 """
 
 import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from dataclasses import dataclass
 from pathlib import Path
 
 from read_with_me import prompt
@@ -38,6 +42,26 @@ class ChatNotFoundError(LookupError):
     pass
 
 
+@dataclass(frozen=True)
+class Stopped:
+    """The reply was stopped by the reader; its partial text is kept."""
+
+
+ReplyEvent = ProviderEvent | Stopped
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """The latest reply; while its task runs, it is the app-wide single-flight lock."""
+
+    chat_id: int
+    task: "asyncio.Task[None]"
+
+
+class ReplyInProgressError(RuntimeError):
+    """Another reply is still in progress; only one runs at a time."""
+
+
 def auto_title(content: str) -> str:
     """The first ~AUTO_TITLE_LENGTH characters of a message, on one line."""
     text = " ".join(content.split())
@@ -59,15 +83,18 @@ class ChatService:
         self._provider = provider
         self._books_dir = books_dir
         self._allowed_tools = BOOK_TOOLS + WEB_TOOLS if web_search else BOOK_TOOLS
+        self._latest: _Reply | None = None
 
     def send(
         self, chat_id: int, content: str, *, current_page: int, current_page_text: str
-    ) -> AsyncIterator[ProviderEvent]:
-        """Persists the reader's message and returns the reply's event stream.
+    ) -> AsyncIterator[ReplyEvent]:
+        """Persists the reader's message, starts the reply and returns its event stream.
 
-        Raises ChatNotFoundError, or PageOutOfRangeError if the book has no such page,
-        before anything is persisted.
+        Raises ReplyInProgressError, ChatNotFoundError, or PageOutOfRangeError if the
+        book has no such page, before anything is persisted. Call it from the event loop.
         """
+        if self.replying_chat_id is not None:
+            raise ReplyInProgressError
         chat = self._storage.get_chat(chat_id)
         book = None if chat is None else self._storage.get_book(chat.book_id)
         if chat is None or book is None:
@@ -88,7 +115,58 @@ class ChatService:
             allowed_tools=self._allowed_tools,
             resume_session_id=chat.session_id,
         )
-        return self._reply(chat, request)
+        events: asyncio.Queue[ReplyEvent | None] = asyncio.Queue()
+        started = False
+
+        async def run() -> None:
+            nonlocal started
+            started = True
+            async for event in self._reply(chat, request):
+                events.put_nowait(event)
+
+        # Ends the event stream however the task ends, even if it never got to run.
+        def ended(task: asyncio.Task[None]) -> None:
+            if task.cancelled():
+                if not started:  # stopped before it began, so _reply did not save it
+                    self._storage.add_assistant_message(
+                        chat.id, "", status="stopped", error_kind=None
+                    )
+                events.put_nowait(Stopped())
+            elif (error := task.exception()) is not None:
+                log.error("The reply failed", exc_info=error)
+                events.put_nowait(
+                    ProviderError("other", "Something went wrong while answering. Please try again.")
+                )
+            events.put_nowait(None)
+
+        # No await since the busy check above, so no other send can slip in between.
+        task = asyncio.create_task(run(), name=f"reply-to-chat-{chat.id}")
+        task.add_done_callback(ended)
+        self._latest = _Reply(chat.id, task)
+        return _relay(events)
+
+    @property
+    def replying_chat_id(self) -> int | None:
+        """The chat whose reply is in progress, or None when the app is free."""
+        latest = self._latest
+        return None if latest is None or latest.task.done() else latest.chat_id
+
+    async def stop(self, chat_id: int | None = None) -> bool:
+        """Cancels the reply in progress, if any, and returns once it is saved.
+
+        Given a chat_id, stops only that chat's reply: returns False, stopping nothing,
+        if the reply in progress belongs to another chat.
+        """
+        latest = self._latest
+        if latest is None or latest.task.done():
+            return True
+        if chat_id is not None and chat_id != latest.chat_id:
+            return False
+        latest.task.cancel()
+        # The task's done callback (which saves a reply stopped before it began) runs
+        # before this wait returns: it was added first.
+        await asyncio.wait([latest.task])
+        return True
 
     async def _reply(self, chat: Chat, request: ChatRequest) -> AsyncIterator[ProviderEvent]:
         text: list[str] = []
@@ -124,3 +202,9 @@ class ChatService:
             self._storage.add_assistant_message(
                 chat.id, "".join(text), status=status, error_kind=error_kind
             )
+
+
+async def _relay(events: "asyncio.Queue[ReplyEvent | None]") -> AsyncIterator[ReplyEvent]:
+    """The reply's events as they come, until it ends."""
+    while (event := await events.get()) is not None:
+        yield event
