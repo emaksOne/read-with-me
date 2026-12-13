@@ -5,10 +5,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest
-from read_with_me.storage import Book, Storage
+from read_with_me.storage import Book, PageOutOfRangeError, Storage
 
 router = APIRouter(prefix="/api/books")
 
@@ -64,6 +64,21 @@ def list_books(request: Request) -> list[BookOut]:
 @router.get("/{book_id}")
 def get_book(request: Request, book_id: int) -> BookOut:
     return BookOut.of(_get_book(request, book_id))
+
+
+class BookPatch(BaseModel):
+    last_page: Annotated[int, Field(ge=1)]
+
+
+@router.patch("/{book_id}")
+def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
+    try:
+        book = _storage(request).set_last_page(book_id, patch.last_page)
+    except PageOutOfRangeError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    if book is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
+    return BookOut.of(book)
 
 
 @router.get("/{book_id}/file")

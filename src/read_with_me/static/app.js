@@ -1,5 +1,7 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
 
+import { createViewer } from "./viewer.js";
+
 const library = document.getElementById("library");
 const addButton = document.getElementById("add-book");
 const fileInput = document.getElementById("add-book-input");
@@ -7,6 +9,21 @@ const bookList = document.getElementById("book-list");
 const emptyNote = document.getElementById("library-empty");
 const errorBox = document.getElementById("library-error");
 const statusBox = document.getElementById("library-status");
+
+const viewer = createViewer({
+  container: document.getElementById("viewer-container"),
+  toolbar: document.getElementById("viewer-toolbar"),
+  title: document.getElementById("viewer-title"),
+  emptyNote: document.getElementById("viewer-empty"),
+  errorBox: document.getElementById("viewer-error"),
+  pageInput: document.getElementById("page-input"),
+  pageCount: document.getElementById("page-count"),
+  zoomIn: document.getElementById("zoom-in"),
+  zoomOut: document.getElementById("zoom-out"),
+  fitWidth: document.getElementById("fit-width"),
+  zoomLevel: document.getElementById("zoom-level"),
+});
+let openBookId = null;
 
 const NO_TEXT_NOTICE =
   "No text layer (scanned PDF): text selection and AI book search won't work.";
@@ -26,27 +43,47 @@ function showError(messages) {
   errorBox.hidden = messages.length === 0;
 }
 
+function markOpenBook() {
+  for (const button of bookList.querySelectorAll(".book")) {
+    const isOpen = button.dataset.bookId === String(openBookId);
+    button.classList.toggle("open", isOpen);
+    if (isOpen) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+function openBook(bookId) {
+  openBookId = bookId;
+  markOpenBook();
+  viewer.open(bookId);
+}
+
 function renderBooks(books) {
   bookList.replaceChildren(
     ...books.map((book) => {
       const item = document.createElement("li");
-      item.className = "book";
-      item.dataset.bookId = String(book.id);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "book";
+      button.dataset.bookId = String(book.id);
+      button.addEventListener("click", () => openBook(book.id));
       const title = document.createElement("span");
       title.className = "book-title";
       title.textContent = book.title;
       title.title = book.title;
-      item.append(title);
+      button.append(title);
       if (!book.has_text_layer) {
         const notice = document.createElement("span");
         notice.className = "book-notice";
         notice.textContent = NO_TEXT_NOTICE;
-        item.append(notice);
+        button.append(notice);
       }
+      item.append(button);
       return item;
     }),
   );
   emptyNote.hidden = books.length > 0;
+  markOpenBook();
 }
 
 async function loadBooks() {

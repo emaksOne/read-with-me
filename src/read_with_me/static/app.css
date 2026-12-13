@@ -28,6 +28,9 @@
 
 * { box-sizing: border-box; }
 
+/* `hidden` must win over any display rule (e.g. .pane-header's flex). */
+[hidden] { display: none !important; }
+
 html, body {
   height: 100%;
   margin: 0;
@@ -108,12 +111,24 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  width: 100%;
   padding: 8px 10px;
+  border: 0;
   border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .book:hover { background: var(--border); }
+.book.open {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 
 .book-title {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -145,3 +160,64 @@ html, body {
   pointer-events: none;
 }
 .library.drop-target .drop-hint { display: grid; }
+
+/* Viewer */
+
+.viewer-toolbar { padding: 8px 12px; }
+
+.viewer-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.viewer-controls, .page-nav, .zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.viewer-controls { gap: 16px; }
+
+.page-input {
+  width: 4.5em;
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: right;
+}
+.page-count, .zoom-level {
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.zoom-level { min-width: 3.5em; text-align: center; }
+
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer-error { padding: 16px 16px 0; }
+
+.viewer-container {
+  position: absolute; /* required by pdf.js */
+  inset: 0;
+  overflow: auto;
+  background: var(--bg-pane);
+}
+
+/* PDF pages keep their own colors whatever the theme: white paper, canvas untouched. */
+.viewer-container .pdfViewer .page {
+  --page-bg-color: #ffffff;
+  filter: none;
+}

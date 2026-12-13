@@ -28,6 +28,10 @@ _MIGRATIONS: tuple[str, ...] = (
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 
+class PageOutOfRangeError(ValueError):
+    """A page number outside the book; the message is fit to show the reader."""
+
+
 @dataclass(frozen=True)
 class Book:
     id: int
@@ -105,6 +109,22 @@ class Storage:
                 f"SELECT {_BOOK_COLUMNS} FROM books ORDER BY title COLLATE NOCASE, id"
             ).fetchall()
         return [_row_to_book(row) for row in rows]
+
+    def set_last_page(self, book_id: int, last_page: int) -> Book | None:
+        """Returns the updated book, or None if there is no such book.
+
+        Raises PageOutOfRangeError if the book has no such page.
+        """
+        with self._lock, self._conn:
+            book = self._select_book(book_id)
+            if book is None:
+                return None
+            if not 1 <= last_page <= book.page_count:
+                raise PageOutOfRangeError(
+                    f"Page {last_page} is not in this book (pages 1–{book.page_count})."
+                )
+            self._conn.execute("UPDATE books SET last_page = ? WHERE id = ?", (last_page, book_id))
+            return self._select_book(book_id)
 
     def delete_book(self, book_id: int) -> None:
         with self._lock, self._conn:

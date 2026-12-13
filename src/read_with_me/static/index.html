@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Read With Me</title>
+  <link rel="stylesheet" href="/vendor/pdfjs/pdf_viewer.css">
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -26,8 +27,28 @@
     </aside>
 
     <main id="viewer" class="pane viewer" aria-label="Viewer">
-      <div class="pane-body empty-state">
-        <p class="empty">Open a book from the library to start reading.</p>
+      <header id="viewer-toolbar" class="pane-header viewer-toolbar" hidden>
+        <span id="viewer-title" class="viewer-title"></span>
+        <div class="viewer-controls">
+          <span class="page-nav">
+            <input id="page-input" class="page-input" type="number" min="1" inputmode="numeric" aria-label="Page number">
+            <span id="page-count" class="page-count"></span>
+          </span>
+          <span class="zoom" role="group" aria-label="Zoom">
+            <button id="zoom-out" class="button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+            <span id="zoom-level" class="zoom-level" aria-live="polite"></span>
+            <button id="zoom-in" class="button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+            <button id="fit-width" class="button" type="button">Fit width</button>
+          </span>
+        </div>
+      </header>
+      <div class="viewer-stage">
+        <p id="viewer-error" class="error viewer-error" role="alert" hidden></p>
+        <div id="viewer-empty" class="pane-body empty-state">
+          <p class="empty">Open a book from the library to start reading.</p>
+        </div>
+        <!-- pdf.js requires an absolutely positioned container whose first child is the viewer. -->
+        <div id="viewer-container" class="viewer-container" hidden><div class="pdfViewer"></div></div>
       </div>
     </main>
 

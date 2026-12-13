@@ -3,6 +3,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from read_with_me.app import create_app
 from read_with_me.config import Config
 from tests.pdf_fixtures import image_only_pdf, text_pdf
 
@@ -105,6 +106,7 @@ def test_damaged_file_named_pdf_is_rejected(client: TestClient, config: Config) 
 def test_unknown_book_is_not_found(client: TestClient) -> None:
     assert client.get("/api/books/999").status_code == 404
     assert client.get("/api/books/999/file").status_code == 404
+    assert client.patch("/api/books/999", json={"last_page": 1}).status_code == 404
 
 
 def test_realistic_book_from_samples_is_ingested(client: TestClient, config: Config) -> None:
@@ -129,3 +131,26 @@ def test_library_lists_every_book_by_title(client: TestClient) -> None:
     titles = [book["title"] for book in client.get("/api/books").json()]
 
     assert titles == ["algorithms", "Machine Learning", "Zebra Patterns"]
+
+
+def test_last_page_is_saved_and_survives_a_restart(client: TestClient, config: Config) -> None:
+    book = upload(client, text_pdf(PAGES)).json()
+    assert book["last_page"] == 1
+
+    response = client.patch(f"/api/books/{book['id']}", json={"last_page": 3})
+
+    assert response.status_code == 200
+    assert response.json()["last_page"] == 3
+    with TestClient(create_app(config)) as restarted:
+        assert restarted.get(f"/api/books/{book['id']}").json()["last_page"] == 3
+
+
+def test_last_page_outside_the_book_is_rejected(client: TestClient) -> None:
+    book = upload(client, text_pdf(PAGES)).json()
+    client.patch(f"/api/books/{book['id']}", json={"last_page": 2})
+
+    for page in (0, 4, "two"):
+        response = client.patch(f"/api/books/{book['id']}", json={"last_page": page})
+        assert response.status_code == 422, page
+
+    assert client.get(f"/api/books/{book['id']}").json()["last_page"] == 2
