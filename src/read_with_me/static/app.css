@@ -398,7 +398,7 @@ body.resizing .viewer-container { pointer-events: none; }
 
 /* Highlights sit between the page image and the text layer and darken the page
  * like a marker, so the text stays readable and selectable on top. Multiply darkens
- * white paper; on the dark page `screen` lights it up instead. */
+ * white paper; on the dark page `difference` shows the color on the dark paper and darkens text under it. */
 .highlight-layer {
   position: absolute;
   inset: 0;
@@ -409,7 +409,9 @@ body.resizing .viewer-container { pointer-events: none; }
   mix-blend-mode: multiply;
   border-radius: 2px;
 }
-:root[data-theme="dark"] .highlight-rect { mix-blend-mode: screen; }
+/* |page - color|: the highlight color over the dark paper, and near-black text where cream
+   text sits under a light highlight. */
+:root[data-theme="dark"] .highlight-rect { mix-blend-mode: difference; }
 
 /* Screenshot mode: covers the pages; the reader drags a rectangle over them. */
 .capture-overlay {
@@ -850,12 +852,6 @@ body.resizing .viewer-container { pointer-events: none; }
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
 
-/* Dark pages: pdf.js's selection is a translucent tint over transparent text, which
-   leaves the cream canvas text showing through. Make the tint opaque (hiding the canvas
-   glyphs under it) and draw the text layer's own copy of the selected text in black. */
-:root[data-theme="dark"] .textLayer :is(span, br)::selection,
-:root[data-theme="dark"] .textLayer ::selection {
-  background: #9cc3f5;
-  color: #000;
-}
-:root[data-theme="dark"] .textLayer br::selection { background: transparent; }
+/* Dark pages: a medium, translucent selection tint keeps the cream canvas text readable
+   (the text layer's own glyphs are transparent and can't be recolored without misaligning). */
+:root[data-theme="dark"] .textLayer ::selection { background: rgb(60 120 220 / 0.55); }
