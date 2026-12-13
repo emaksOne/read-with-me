@@ -61,15 +61,112 @@ function createPageSaver() {
   };
 }
 
+/** The element a DOM position is in: the node itself, or a text node's parent. */
+const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+
+/** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
+const cleanSelection = (text) =>
+  text.replace(/[ \t\u00a0]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
+
 /**
- * Wires the viewer to its DOM. Returns { open(bookId), close(), pageContext() }:
- * pageContext() resolves to { page, text } for the page the reader is on, or null
- * while no book is open.
+ * The "Add to chat" popup: shown on mouseup over the text layer while text is
+ * selected, hidden once the selection clears or the reader clicks elsewhere.
+ * onAdd({ text, page }) gets the passage and the page its selection starts on.
+ * Returns { hide() }.
+ */
+function createSelectionPopup(container, onAdd) {
+  const popup = document.createElement("button");
+  popup.type = "button";
+  popup.className = "button primary selection-popup";
+  popup.textContent = "Add to chat";
+  popup.hidden = true;
+  // After the viewer div: pdf.js needs that to stay the container's first child.
+  container.append(popup);
+  let passage = null;
+  // Whether the selection changed since the last mousedown: only a press that selected
+  // something shows the popup, not a click that left an old selection in place.
+  let selectedSincePress = false;
+
+  function hide() {
+    popup.hidden = true;
+    passage = null;
+  }
+
+  /** The selection as { text, page, range } if it starts in the text layer and stays
+   * in the viewer, else null. */
+  function selectedPassage() {
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    const start = elementOf(range.startContainer)?.closest(".textLayer");
+    // The end may fall in a margin or between pages: only text layers are selectable.
+    const end = elementOf(range.endContainer);
+    if (!start || !end || !container.contains(start) || !container.contains(end)) return null;
+    const page = Number.parseInt(start.closest(".page")?.dataset.pageNumber ?? "", 10);
+    const text = cleanSelection(selection.toString());
+    if (!text || !Number.isInteger(page)) return null;
+    return { text, page, range };
+  }
+
+  function show() {
+    const found = selectedPassage();
+    if (!found) {
+      hide();
+      return;
+    }
+    passage = { text: found.text, page: found.page };
+    // Just below where the selection ends, kept inside the visible width.
+    const rects = found.range.getClientRects();
+    const rect = rects.length ? rects[rects.length - 1] : found.range.getBoundingClientRect();
+    const bounds = container.getBoundingClientRect();
+    popup.hidden = false;
+    const maxLeft = container.scrollLeft + container.clientWidth - popup.offsetWidth - 8;
+    const left = rect.right - bounds.left + container.scrollLeft - popup.offsetWidth / 2;
+    popup.style.left = `${Math.max(container.scrollLeft + 8, Math.min(left, maxLeft))}px`;
+    popup.style.top = `${rect.bottom - bounds.top + container.scrollTop + 6}px`;
+  }
+
+  // The selection settles only after mouseup (a click inside it collapses it then).
+  container.addEventListener("mouseup", (event) => {
+    if (event.button !== 0 || event.target === popup) return;
+    setTimeout(() => {
+      if (selectedSincePress) show();
+    });
+  });
+  document.addEventListener("selectionchange", () => {
+    selectedSincePress = true;
+    if (!popup.hidden && !selectedPassage()) hide();
+  });
+  document.addEventListener("mousedown", (event) => {
+    if (event.target === popup) return;
+    selectedSincePress = false;
+    hide();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hide();
+  });
+  // Clicking the popup must not clear the selection before the click lands.
+  popup.addEventListener("mousedown", (event) => event.preventDefault());
+  popup.addEventListener("click", () => {
+    const picked = passage;
+    hide();
+    document.getSelection()?.removeAllRanges();
+    if (picked) onAdd(picked);
+  });
+
+  return { hide };
+}
+
+/**
+ * Wires the viewer to its DOM. onAddSelection({ text, page }) runs when the reader
+ * adds selected text to the chat. Returns { open(bookId), close(), pageContext(),
+ * goToPage(page) }: pageContext() resolves to { page, text } for the page the reader
+ * is on, or null while no book is open.
  */
 export function createViewer(elements) {
   const {
     container, toolbar, title, emptyNote, errorBox,
-    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel,
+    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel, onAddSelection,
   } = elements;
 
   const eventBus = new EventBus();
@@ -78,6 +175,7 @@ export function createViewer(elements) {
   linkService.setViewer(pdfViewer);
 
   const saver = createPageSaver();
+  const selectionPopup = createSelectionPopup(container, onAddSelection);
   let openBookId = null;
   let loadingTask = null;
   // The page to reopen at, until pdf.js has laid the pages out.
@@ -154,6 +252,7 @@ export function createViewer(elements) {
   // Drops the open document, even if it is still loading.
   function unload() {
     readerOwnsPage = false;
+    selectionPopup.hide();
     loadingTask?.destroy();
     loadingTask = null;
     pdfViewer.setDocument(null);
@@ -238,5 +337,11 @@ export function createViewer(elements) {
     return { page, text };
   }
 
-  return { open, close, pageContext };
+  /** Scrolls to the page, if the open book has it. */
+  function goToPage(page) {
+    if (!pdfViewer.pdfDocument || !(page >= 1 && page <= pdfViewer.pagesCount)) return;
+    pdfViewer.currentPageNumber = page;
+  }
+
+  return { open, close, pageContext, goToPage };
 }

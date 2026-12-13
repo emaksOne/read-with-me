@@ -29,7 +29,7 @@ from read_with_me.provider import (
     SessionStarted,
     TextDelta,
 )
-from read_with_me.storage import Chat, MessageStatus, PageOutOfRangeError, Storage
+from read_with_me.storage import Chat, MessageStatus, Storage, check_page
 
 NEW_CHAT_TITLE = "New chat"
 AUTO_TITLE_LENGTH = 40
@@ -93,8 +93,9 @@ class ChatService:
     ) -> AsyncIterator[ReplyEvent]:
         """Persists the reader's message, starts the reply and returns its event stream.
 
-        Raises ReplyInProgressError, ChatNotFoundError, or PageOutOfRangeError if the
-        book has no such page, before anything is persisted. Call it from the event loop.
+        Raises ReplyInProgressError, ChatNotFoundError, PageOutOfRangeError if the book
+        has no such page, or EmptyMessageError if there is neither content nor a pending
+        artifact, before anything is persisted. Call it from the event loop.
         """
         if self.replying_chat_id is not None:
             raise ReplyInProgressError
@@ -102,18 +103,22 @@ class ChatService:
         book = None if chat is None else self._storage.get_book(chat.book_id)
         if chat is None or book is None:
             raise ChatNotFoundError(chat_id)
-        if not 1 <= current_page <= book.page_count:
-            raise PageOutOfRangeError(
-                f"Page {current_page} is not in this book (pages 1–{book.page_count})."
-            )
+        check_page(book, current_page)
+        # A message of artifacts alone names the chat after the first of them.
+        title_source = content
+        if not title_source:
+            pending = self._storage.list_artifacts(chat_id, pending_only=True) or []
+            title_source = next((a.text for a in pending if a.text), "")
         user_message = self._storage.add_user_message(
-            chat_id, content, rename=(NEW_CHAT_TITLE, auto_title(content))
+            chat_id, content, rename=(NEW_CHAT_TITLE, auto_title(title_source))
         )
         if user_message is None:
             raise ChatNotFoundError(chat_id)
         request = ChatRequest(
             system_prompt=prompt.system_prompt(book.title),
-            user_content=prompt.user_content(current_page, current_page_text, content),
+            user_content=prompt.user_content(
+                current_page, current_page_text, content, artifacts=user_message.artifacts
+            ),
             model=chat.model,
             working_directory=book_dir(self._books_dir, book.id).resolve(),
             allowed_tools=self._allowed_tools,
@@ -127,7 +132,11 @@ class ChatService:
                 request,
                 resume_session_id=None,
                 user_content=prompt.user_content(
-                    current_page, current_page_text, content, earlier_messages=earlier
+                    current_page,
+                    current_page_text,
+                    content,
+                    artifacts=user_message.artifacts,
+                    earlier_messages=earlier,
                 ),
             )
         events: asyncio.Queue[ReplyEvent | None] = asyncio.Queue()

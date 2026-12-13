@@ -26,7 +26,8 @@ async function request(url, options = {}) {
 
 /**
  * Wires the chat tabs to their DOM. onActiveChange(chatId | null) runs whenever a
- * different chat (or none) becomes active. Returns { open(bookId), close(), refresh() }.
+ * different chat (or none) becomes active. Returns { open(bookId), close(), refresh(),
+ * ensureChat() }.
  */
 export function createChats(elements) {
   const {
@@ -161,8 +162,19 @@ export function createChats(elements) {
     saveActive(chatId);
   }
 
-  async function open(id) {
+  // The latest load of a book's chats, settled once it is done (or failed).
+  let ready = Promise.resolve();
+  // A chat being created for ensureChat(), so two quick calls make only one.
+  let creating = null;
+
+  function open(id) {
+    ready = load(id);
+    return ready;
+  }
+
+  async function load(id) {
     const token = ++generation;
+    creating = null;
     bookId = id;
     loaded = false;
     chats = [];
@@ -193,6 +205,7 @@ export function createChats(elements) {
 
   function close() {
     generation += 1;
+    creating = null;
     bookId = null;
     loaded = false;
     chats = [];
@@ -201,7 +214,8 @@ export function createChats(elements) {
     render();
   }
 
-  async function createChat() {
+  /** Creates a chat and makes it active. Resolves to its id, or null if that failed. */
+  async function createChat({ focus = true } = {}) {
     const token = generation;
     showError("");
     newButton.disabled = true;
@@ -210,15 +224,31 @@ export function createChats(elements) {
       chat = await request(`/api/books/${bookId}/chats`, { method: "POST" });
     } catch (error) {
       if (token === generation) showError(`Could not create a chat: ${error.message}`);
-      return;
+      return null;
     } finally {
       newButton.disabled = false;
     }
-    if (token !== generation) return;
+    if (token !== generation) return null;
     chats.push(chat);
     render();
     select(chat.id);
-    focusTab(chat.id);
+    if (focus) focusTab(chat.id);
+    return chat.id;
+  }
+
+  /**
+   * The active chat's id, once the book's chats are loaded; if the book has none, a
+   * new chat is made active first. Resolves to null if no book is open or that failed.
+   */
+  async function ensureChat() {
+    const token = generation;
+    await ready;
+    if (token !== generation || bookId === null || !loaded) return null;
+    if (activeId !== null) return activeId;
+    creating ??= createChat({ focus: false }).finally(() => {
+      creating = null;
+    });
+    return creating;
   }
 
   /**
@@ -359,8 +389,8 @@ export function createChats(elements) {
     }
   });
 
-  newButton.addEventListener("click", createChat);
+  newButton.addEventListener("click", () => createChat());
 
   render();
-  return { open, close, refresh };
+  return { open, close, refresh, ensureChat };
 }

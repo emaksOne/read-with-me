@@ -2,7 +2,7 @@
 
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -50,6 +50,21 @@ _MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX messages_chat_id ON messages (chat_id);
     """,
+    """
+    CREATE TABLE artifacts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        -- NULL while pending in the chat's input; set when the message is sent.
+        message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('text', 'screenshot')),
+        text TEXT,
+        image_filename TEXT,
+        page_number INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX artifacts_chat_id ON artifacts (chat_id);
+    CREATE INDEX artifacts_message_id ON artifacts (message_id);
+    """,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
 
@@ -58,8 +73,25 @@ class PageOutOfRangeError(ValueError):
     """A page number outside the book; the message is fit to show the reader."""
 
 
+def check_page(book: "Book", page: int) -> None:
+    """Raises PageOutOfRangeError if the book has no such page."""
+    if not 1 <= page <= book.page_count:
+        raise PageOutOfRangeError(f"Page {page} is not in this book (pages 1–{book.page_count}).")
+
+
 class ChatNotInBookError(ValueError):
     """A chat id that is not one of the book's chats; the message is fit to show the reader."""
+
+
+class EmptyMessageError(ValueError):
+    """A message with neither text nor artifacts; the message is fit to show the reader."""
+
+
+class ArtifactDeletion(Enum):
+    DELETED = auto()
+    NOT_FOUND = auto()
+    # The artifact belongs to a sent message, so it stays.
+    SENT = auto()
 
 
 class Unset(Enum):
@@ -109,6 +141,39 @@ def _row_to_chat(row: Any) -> Chat:
     )
 
 
+ArtifactKind = Literal["text", "screenshot"]
+
+
+@dataclass(frozen=True)
+class Artifact:
+    """Something the reader picked from the book to ask about: pending in the chat's
+    input until a message is sent, then part of that message."""
+
+    id: int
+    chat_id: int
+    message_id: int | None
+    kind: ArtifactKind
+    text: str | None
+    page_number: int
+    created_at: str
+
+
+_ARTIFACT_COLUMNS = "id, chat_id, message_id, kind, text, page_number, created_at"
+
+
+def _row_to_artifact(row: Any) -> Artifact:
+    id_, chat_id, message_id, kind, text, page_number, created_at = row
+    return Artifact(
+        id=id_,
+        chat_id=chat_id,
+        message_id=message_id,
+        kind=cast(ArtifactKind, kind),
+        text=text,
+        page_number=page_number,
+        created_at=created_at,
+    )
+
+
 Role = Literal["user", "assistant"]
 MessageStatus = Literal["complete", "stopped", "error"]
 
@@ -122,6 +187,8 @@ class Message:
     status: MessageStatus
     error_kind: str | None
     created_at: str
+    # Only a user message has artifacts: those pending in its chat when it was sent.
+    artifacts: tuple[Artifact, ...] = ()
 
 
 _MESSAGE_COLUMNS = "id, chat_id, role, content, status, error_kind, created_at"
@@ -224,10 +291,7 @@ class Storage:
             if book is None:
                 return None
             if last_page is not None:
-                if not 1 <= last_page <= book.page_count:
-                    raise PageOutOfRangeError(
-                        f"Page {last_page} is not in this book (pages 1–{book.page_count})."
-                    )
+                check_page(book, last_page)
                 self._conn.execute(
                     "UPDATE books SET last_page = ? WHERE id = ?", (last_page, book_id)
                 )
@@ -315,9 +379,11 @@ class Storage:
     def add_user_message(
         self, chat_id: int, content: str, *, rename: tuple[str, str] | None = None
     ) -> Message | None:
-        """Adds the reader's message. Returns it, or None if there is no such chat.
+        """Adds the reader's message, with the chat's pending artifacts attached to it.
+        Returns it, or None if there is no such chat.
 
-        rename=(old, new): if this is the chat's first user message and the chat is
+        Raises EmptyMessageError, keeping nothing, if content is empty and there are no
+        pending artifacts. rename=(old, new): if this is the chat's first user message and the chat is
         still titled old, it is retitled new.
         """
         with self._lock, self._conn:
@@ -331,7 +397,15 @@ class Storage:
                     (new, chat_id, old, chat_id),
                 )
             message = self._insert_message(chat_id, "user", content, "complete", None)
-        return message
+            attached = self._conn.execute(
+                "UPDATE artifacts SET message_id = ? WHERE chat_id = ? AND message_id IS NULL",
+                (message.id, chat_id),
+            ).rowcount
+            if not content and not attached:
+                # Raised inside the transaction, so nothing above is kept.
+                raise EmptyMessageError("Type a question or add a passage from the book.")
+            artifacts = self._select_message_artifacts(chat_id).get(message.id, [])
+        return replace(message, artifacts=tuple(artifacts))
 
     def add_assistant_message(
         self,
@@ -367,7 +441,8 @@ class Storage:
         return _row_to_message(row)
 
     def list_messages(self, chat_id: int) -> list[Message] | None:
-        """The chat's messages, oldest first, or None if there is no such chat."""
+        """The chat's messages with their artifacts, oldest first, or None if there is
+        no such chat."""
         with self._lock:
             if self._select_chat(chat_id) is None:
                 return None
@@ -375,7 +450,65 @@ class Storage:
                 f"SELECT {_MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? ORDER BY id",
                 (chat_id,),
             ).fetchall()
-        return [_row_to_message(row) for row in rows]
+            artifacts = self._select_message_artifacts(chat_id)
+        messages = [_row_to_message(row) for row in rows]
+        return [replace(m, artifacts=tuple(artifacts.get(m.id, []))) for m in messages]
+
+    def _select_message_artifacts(self, chat_id: int) -> dict[int, list[Artifact]]:
+        """The chat's sent artifacts, by message id."""
+        by_message: dict[int, list[Artifact]] = {}
+        for artifact in self._select_artifacts(chat_id, pending_only=False):
+            if artifact.message_id is not None:
+                by_message.setdefault(artifact.message_id, []).append(artifact)
+        return by_message
+
+    def add_text_artifact(self, chat_id: int, text: str, page_number: int) -> Artifact | None:
+        """Adds a pending text artifact to the chat. Returns it, or None if there is no
+        such chat. Raises PageOutOfRangeError if the chat's book has no such page."""
+        with self._lock, self._conn:
+            chat = self._select_chat(chat_id)
+            if chat is None:
+                return None
+            book = self._select_book(chat.book_id)
+            assert book is not None
+            check_page(book, page_number)
+            cursor = self._conn.execute(
+                "INSERT INTO artifacts (chat_id, kind, text, page_number) VALUES (?, 'text', ?, ?)",
+                (chat_id, text, page_number),
+            )
+            row = self._conn.execute(
+                f"SELECT {_ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+        return _row_to_artifact(row)
+
+    def list_artifacts(self, chat_id: int, *, pending_only: bool = False) -> list[Artifact] | None:
+        """The chat's artifacts (only the pending ones if asked), oldest first, or None
+        if there is no such chat."""
+        with self._lock:
+            if self._select_chat(chat_id) is None:
+                return None
+            return self._select_artifacts(chat_id, pending_only=pending_only)
+
+    def _select_artifacts(self, chat_id: int, *, pending_only: bool) -> list[Artifact]:
+        where = " AND message_id IS NULL" if pending_only else ""
+        rows = self._conn.execute(
+            f"SELECT {_ARTIFACT_COLUMNS} FROM artifacts WHERE chat_id = ?{where} ORDER BY id",
+            (chat_id,),
+        ).fetchall()
+        return [_row_to_artifact(row) for row in rows]
+
+    def delete_pending_artifact(self, artifact_id: int) -> ArtifactDeletion:
+        """Deletes the artifact if it is still pending; a sent one is part of the history."""
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT message_id FROM artifacts WHERE id = ?", (artifact_id,)
+            ).fetchone()
+            if row is None:
+                return ArtifactDeletion.NOT_FOUND
+            if row[0] is not None:
+                return ArtifactDeletion.SENT
+            self._conn.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
+        return ArtifactDeletion.DELETED
 
     def close(self) -> None:
         self._conn.close()

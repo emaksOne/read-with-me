@@ -17,7 +17,7 @@ const statusBox = document.getElementById("library-status");
 const deleteDialog = document.getElementById("delete-dialog");
 const deleteDialogBook = document.getElementById("delete-dialog-book");
 
-createLayout({
+const layout = createLayout({
   shell: document.querySelector(".shell"),
   library: {
     pane: library,
@@ -43,6 +43,7 @@ const viewer = createViewer({
   zoomOut: document.getElementById("zoom-out"),
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
+  onAddSelection: (passage) => addToChat(passage),
 });
 const conversation = createConversation({
   scroller: document.getElementById("chat-scroller"),
@@ -51,10 +52,12 @@ const conversation = createConversation({
   errorBox: document.getElementById("composer-error"),
   form: document.getElementById("composer"),
   input: document.getElementById("composer-input"),
+  chipList: document.getElementById("composer-artifacts"),
   sendButton: document.getElementById("composer-send"),
   stopButton: document.getElementById("composer-stop"),
   getPageContext: () => viewer.pageContext(),
   onSent: () => chats.refresh(),
+  onJumpToPage: (page) => viewer.goToPage(page),
 });
 const chats = createChats({
   bar: document.getElementById("chat-tab-bar"),
@@ -69,6 +72,13 @@ const chats = createChats({
   onActiveChange: (chatId) => conversation.show(chatId),
 });
 let openBookId = null;
+
+/** Adds a passage from the book to the active chat (made first if the book has none). */
+async function addToChat(passage) {
+  layout.show("chat");
+  const chatId = await chats.ensureChat();
+  if (chatId !== null) await conversation.addArtifact(chatId, passage);
+}
 
 const NO_TEXT_NOTICE =
   "No text layer (scanned PDF): text selection and AI book search won't work.";

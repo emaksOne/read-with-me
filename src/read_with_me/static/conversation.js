@@ -2,12 +2,15 @@
 // question and streams the reply in as Server-Sent Events. Only one reply is in
 // progress across the whole app: every tab polls GET /api/status, so Send stays
 // disabled everywhere (also after a reload) and the replying chat offers Stop.
+// Passages the reader adds from the book wait as chips in the composer (kept on the
+// server, per chat) until the next message takes them along.
 
 import { errorMessage } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 
 const STATUS_POLL_MS = 1500;
 const IDLE = { replying: false, chat_id: null };
+const CHIP_TEXT_LENGTH = 80;
 
 const ERROR_NOTES = {
   not_logged_in: "Claude is not logged in. Run `claude` in a terminal and log in, then try again.",
@@ -58,11 +61,18 @@ async function* readEvents(response) {
   }
 }
 
+/** A passage cut short for a chip, on one line. */
+function chipText(text) {
+  const line = text.split(/\s+/).join(" ");
+  return line.length > CHIP_TEXT_LENGTH ? `${line.slice(0, CHIP_TEXT_LENGTH).trimEnd()}…` : line;
+}
+
 /**
  * Wires the conversation to its DOM. getPageContext() resolves to { page, text } for
  * the page the reader is on; onSent(chatId) runs once the server accepted a message
- * (it may have renamed the chat), also when the message was sent from another tab.
- * Returns { show(chatId | null) }.
+ * (it may have renamed the chat), also when the message was sent from another tab;
+ * onJumpToPage(page) runs when the reader clicks a sent passage's page number.
+ * Returns { show(chatId | null), addArtifact(chatId, { text, page }) }.
  */
 export function createConversation(elements) {
   const {
@@ -72,15 +82,23 @@ export function createConversation(elements) {
     errorBox,
     form,
     input,
+    chipList,
     sendButton,
     stopButton,
     getPageContext,
     onSent,
+    onJumpToPage,
   } = elements;
 
   let chatId = null;
   // Bumped by show(), so a history that arrives for a chat no longer shown is dropped.
   let generation = 0;
+  // The shown chat's pending artifacts, and the load of them (with its messages) by show().
+  let pending = [];
+  let loading = Promise.resolve();
+  // Settles once a send in progress is accepted or refused: until then the server may
+  // or may not attach a passage added meanwhile, so adding one waits for it.
+  let sending = Promise.resolve();
   // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
   // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
   let streaming = null;
@@ -112,10 +130,29 @@ export function createConversation(elements) {
     scroller.scrollTop = scroller.scrollHeight;
   }
 
-  // A user's message is shown as typed; an assistant reply is rendered from Markdown.
-  function bubble(role, text) {
+  /** A sent passage: a quote block whose page number jumps the viewer there. */
+  function quoteBlock(artifact) {
+    const quote = document.createElement("blockquote");
+    quote.className = "message-quote";
+    const page = document.createElement("button");
+    page.type = "button";
+    page.className = "quote-page";
+    page.textContent = `p. ${artifact.page}`;
+    page.title = `Go to page ${artifact.page}`;
+    page.addEventListener("click", () => onJumpToPage(artifact.page));
+    const text = document.createElement("div");
+    text.className = "quote-text";
+    text.textContent = artifact.text ?? "";
+    quote.append(page, text);
+    return quote;
+  }
+
+  // A user's message is shown as typed, after its passages; an assistant reply is
+  // rendered from Markdown.
+  function bubble(role, text, artifacts = []) {
     const item = document.createElement("li");
     item.className = `message message-${role}`;
+    item.append(...artifacts.map(quoteBlock));
     const body = document.createElement("div");
     if (role === "assistant") {
       body.className = "message-text markdown";
@@ -123,9 +160,86 @@ export function createConversation(elements) {
     } else {
       body.className = "message-text";
       body.textContent = text;
+      body.hidden = !text; // a message of passages alone
     }
     item.append(body);
     return item;
+  }
+
+  function renderChips() {
+    chipList.replaceChildren(
+      ...pending.map((artifact) => {
+        const chip = document.createElement("li");
+        chip.className = "artifact-chip";
+        chip.title = artifact.text;
+        const page = document.createElement("span");
+        page.className = "artifact-page";
+        page.textContent = `p. ${artifact.page}`;
+        const text = document.createElement("span");
+        text.className = "artifact-text";
+        text.textContent = chipText(artifact.text);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "artifact-remove";
+        remove.textContent = "✕";
+        remove.title = "Remove";
+        remove.setAttribute("aria-label", `Remove the passage from page ${artifact.page}`);
+        remove.addEventListener("click", () => removeArtifact(artifact));
+        chip.append(page, text, remove);
+        return chip;
+      }),
+    );
+    chipList.hidden = pending.length === 0;
+  }
+
+  async function removeArtifact(artifact) {
+    const id = chatId;
+    showError("");
+    let response;
+    try {
+      response = await fetch(`/api/artifacts/${artifact.id}`, { method: "DELETE" });
+    } catch (error) {
+      if (chatId === id) showError(`Could not remove the passage: ${describe(error)}`);
+      return;
+    }
+    // 404: already gone, which is what the reader wanted.
+    if (!response.ok && response.status !== 404) {
+      const message = await errorMessage(response);
+      if (chatId === id) showError(`Could not remove the passage: ${message}`);
+      // 409: it was just sent, so it is no longer pending either.
+      if (response.status !== 409) return;
+    }
+    if (chatId !== id) return;
+    pending = pending.filter((a) => a.id !== artifact.id);
+    renderChips();
+  }
+
+  /**
+   * Adds a passage from the book to the chat's pending artifacts, then focuses the
+   * input. The chat should be the shown one (or about to be: show() was called).
+   */
+  async function addArtifact(id, { text, page }) {
+    // A show() in flight would otherwise replace the chips with a list fetched too early.
+    await loading;
+    await sending;
+    showError("");
+    let artifact;
+    try {
+      const response = await fetch(`/api/chats/${id}/artifacts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, page }),
+      });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      artifact = await response.json();
+    } catch (error) {
+      if (chatId === id) showError(`Could not add the passage: ${describe(error)}`);
+      return;
+    }
+    if (chatId !== id) return;
+    if (!pending.some((a) => a.id === artifact.id)) pending.push(artifact);
+    renderChips();
+    input.focus();
   }
 
   function addNote(item, status, text) {
@@ -136,7 +250,7 @@ export function createConversation(elements) {
   }
 
   function renderMessage(message) {
-    const item = bubble(message.role, message.content);
+    const item = bubble(message.role, message.content, message.artifacts);
     if (message.status === "error") {
       addNote(item, "error", ERROR_NOTES[message.error_kind] ?? ERROR_NOTES.other);
     } else if (message.status === "stopped") {
@@ -145,24 +259,45 @@ export function createConversation(elements) {
     return item;
   }
 
-  async function show(id) {
+  function show(id) {
+    loading = load(id);
+    return loading;
+  }
+
+  async function getJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(await errorMessage(response));
+    return response.json();
+  }
+
+  async function load(id) {
     const token = ++generation;
+    const sameChat = id === chatId;
     chatId = id;
     list.replaceChildren();
+    // Reloading the same chat (e.g. after a reply elsewhere) keeps its chips meanwhile.
+    if (!sameChat) {
+      pending = [];
+      renderChips();
+    }
     showError("");
     updateControls();
     if (id === null) return;
     let messages;
+    let artifacts;
     try {
-      const response = await fetch(`/api/chats/${id}/messages`);
-      if (!response.ok) throw new Error(await errorMessage(response));
-      messages = await response.json();
+      [messages, artifacts] = await Promise.all([
+        getJson(`/api/chats/${id}/messages`),
+        getJson(`/api/chats/${id}/artifacts?pending=true`),
+      ]);
     } catch (error) {
       if (token !== generation) return;
       showError(`Could not load the messages: ${describe(error)}`);
       return;
     }
     if (token !== generation) return;
+    pending = artifacts;
+    renderChips();
     list.replaceChildren(...messages.map(renderMessage));
     if (streaming?.chatId === id) {
       list.append(streaming.bubble);
@@ -179,8 +314,10 @@ export function createConversation(elements) {
 
   async function send() {
     const content = input.value.trim();
-    if (!content || chatId === null || streaming !== null) return;
+    if ((!content && pending.length === 0) || chatId === null || streaming !== null) return;
     const id = chatId;
+    // The server attaches all of the chat's pending artifacts: these, as shown now.
+    const sent = pending;
     const assistant = bubble("assistant", "");
     assistant.classList.add("streaming");
     const replyBody = assistant.querySelector(".message-text");
@@ -195,10 +332,15 @@ export function createConversation(elements) {
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
     streaming = { chatId: id, bubble: assistant, accepted: false };
+    let settleSending;
+    sending = new Promise((resolve) => {
+      settleSending = resolve;
+    });
     updateControls();
     showError("");
     const context = await getPageContext();
     if (!context) {
+      settleSending();
       streaming = null;
       updateControls();
       showError("Wait for the book to open, then try again.");
@@ -218,6 +360,7 @@ export function createConversation(elements) {
       });
       if (!response.ok) throw new Error(await errorMessage(response));
     } catch (error) {
+      settleSending();
       streaming = null;
       updateControls();
       if (chatId === id) {
@@ -234,10 +377,14 @@ export function createConversation(elements) {
     statusEpoch++;
     input.value = "";
     if (chatId === id) {
-      list.append(bubble("user", content), assistant);
+      pending = [];
+      renderChips();
+      list.append(bubble("user", content, sent), assistant);
       updateControls();
       scrollToBottom();
     }
+    // A passage added from now on stays pending for the next message.
+    settleSending();
     onSent(id);
 
     let finished = false;
@@ -346,5 +493,5 @@ export function createConversation(elements) {
   });
   pollStatus();
   updateControls();
-  return { show };
+  return { show, addArtifact };
 }

@@ -295,6 +295,13 @@ body.resizing .viewer-container { pointer-events: none; }
   background: var(--bg-pane);
 }
 
+/* "Add to chat", next to a text selection in the page. */
+.selection-popup {
+  position: absolute;
+  z-index: 10;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+
 /* PDF pages keep their own colors whatever the theme: white paper, canvas untouched. */
 .viewer-container .pdfViewer .page {
   --page-bg-color: #ffffff;
@@ -524,6 +531,61 @@ body.resizing .viewer-container { pointer-events: none; }
   font: inherit;
 }
 .composer-input:focus { outline: none; border-color: var(--accent); }
+
+/* Passages waiting to go with the next message. */
+.artifact-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 30vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.artifact-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+}
+.artifact-page { color: var(--fg-muted); flex: none; }
+.artifact-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.artifact-remove {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.artifact-remove:hover { color: var(--fg); background: var(--bg-pane); }
+
+/* A sent passage inside the reader's bubble. */
+.message-quote {
+  margin: 0 0 6px;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--fg-muted);
+}
+.quote-page {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.quote-page:hover { text-decoration: underline; }
+.quote-text { max-height: 12em; overflow-y: auto; }
 
 .composer-actions {
   display: flex;

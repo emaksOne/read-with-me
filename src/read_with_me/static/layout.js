@@ -50,7 +50,10 @@ function saveState(state) {
   }
 }
 
-/** elements: { shell, library: { pane, button, handle }, chat: { pane, button, handle } } */
+/**
+ * elements: { shell, library: { pane, button, handle }, chat: { pane, button, handle } }.
+ * Returns { show(name) }.
+ */
 export function createLayout(elements) {
   const { shell } = elements;
   const defaultWidth = (spec) => Number.parseFloat(getComputedStyle(shell).getPropertyValue(spec.widthVar));
@@ -138,4 +141,11 @@ export function createLayout(elements) {
     event.preventDefault();
     toggle(name);
   });
+
+  return {
+    /** Shows the pane if it is hidden. */
+    show(name) {
+      if (!state[name].visible) toggle(name);
+    },
+  };
 }

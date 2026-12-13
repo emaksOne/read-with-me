@@ -4,11 +4,14 @@ from collections.abc import Sequence
 
 from read_with_me.ingestion import PDF_FILENAME, TEXT_FILENAME
 from read_with_me.provider import TextPart, UserContent
-from read_with_me.storage import Message
+from read_with_me.storage import Artifact, Message
 
 # Keeps a recovery transcript compact: only the latest messages, each cut short.
 TRANSCRIPT_MAX_MESSAGES = 40
 TRANSCRIPT_MAX_MESSAGE_LENGTH = 2000
+
+# Stands in for the question when the reader sent only artifacts.
+NO_QUESTION = "Explain the passages I selected."
 
 
 def system_prompt(book_title: str) -> str:
@@ -35,19 +38,29 @@ def user_content(
     current_page_text: str,
     question: str,
     *,
+    artifacts: Sequence[Artifact] = (),
     earlier_messages: Sequence[Message] = (),
 ) -> tuple[UserContent, ...]:
-    """The new message; with earlier_messages, a transcript of them comes first."""
+    """The new message: the current page, the reader's artifacts, then the question.
+    With earlier_messages, a transcript of them comes first."""
     page_text = current_page_text.strip() or "(This page has no text layer.)"
-    parts = (
+    parts: list[UserContent] = [
         TextPart(
             f"I am on page {current_page}. Its text:\n"
             f"<current_page number=\"{current_page}\">\n{page_text}\n</current_page>"
-        ),
-        TextPart(question),
-    )
+        )
+    ]
+    quotes = [quote(a) for a in artifacts if a.kind == "text" and a.text]
+    if quotes:
+        parts.append(TextPart("I selected these passages from the book:\n" + "\n".join(quotes)))
+    parts.append(TextPart(question or NO_QUESTION))
     history = transcript(earlier_messages)
-    return (TextPart(history), *parts) if history else parts
+    return (TextPart(history), *parts) if history else tuple(parts)
+
+
+def quote(artifact: Artifact) -> str:
+    """A text artifact as a quoted block labeled with its page."""
+    return f'<quote page="{artifact.page_number}">\n{artifact.text}\n</quote>'
 
 
 def transcript(messages: Sequence[Message]) -> str:
@@ -57,11 +70,14 @@ def transcript(messages: Sequence[Message]) -> str:
     """
     lines = []
     for message in messages[-TRANSCRIPT_MAX_MESSAGES:]:
-        text = message.content.strip()
+        quoted = [
+            f'(Quoting p. {a.page_number}: "{_shorten(" ".join(a.text.split()))}")'
+            for a in message.artifacts
+            if a.text
+        ]
+        text = "\n".join([*quoted, _shorten(message.content.strip())]).strip()
         if not text:
             continue
-        if len(text) > TRANSCRIPT_MAX_MESSAGE_LENGTH:
-            text = text[:TRANSCRIPT_MAX_MESSAGE_LENGTH].rstrip() + " […]"
         speaker = "Reader" if message.role == "user" else "You"
         if message.status != "complete":
             speaker += " (cut off)"
@@ -74,3 +90,9 @@ def transcript(messages: Sequence[Message]) -> str:
         f"you. {omitted}Here is a transcript of it, for context:\n"
         "<transcript>\n" + "\n\n".join(lines) + "\n</transcript>"
     )
+
+
+def _shorten(text: str) -> str:
+    if len(text) <= TRANSCRIPT_MAX_MESSAGE_LENGTH:
+        return text
+    return text[:TRANSCRIPT_MAX_MESSAGE_LENGTH].rstrip() + " […]"

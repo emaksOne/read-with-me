@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from read_with_me.artifacts_api import ArtifactOut
 from read_with_me.chat_service import (
     NEW_CHAT_TITLE,
     ChatNotFoundError,
@@ -18,7 +19,15 @@ from read_with_me.chat_service import (
 )
 from read_with_me.config import Model
 from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta
-from read_with_me.storage import Chat, Message, MessageStatus, PageOutOfRangeError, Role, Storage
+from read_with_me.storage import (
+    Chat,
+    EmptyMessageError,
+    Message,
+    MessageStatus,
+    PageOutOfRangeError,
+    Role,
+    Storage,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -108,10 +117,20 @@ class MessageOut(BaseModel):
     status: MessageStatus
     error_kind: str | None
     created_at: str
+    artifacts: list[ArtifactOut]
 
     @classmethod
     def of(cls, message: Message) -> "MessageOut":
-        return cls.model_validate(message, from_attributes=True)
+        return cls(
+            id=message.id,
+            chat_id=message.chat_id,
+            role=message.role,
+            content=message.content,
+            status=message.status,
+            error_kind=message.error_kind,
+            created_at=message.created_at,
+            artifacts=[ArtifactOut.of(artifact) for artifact in message.artifacts],
+        )
 
 
 @router.get("/chats/{chat_id}/messages")
@@ -123,8 +142,9 @@ def list_messages(request: Request, chat_id: int) -> list[MessageOut]:
 
 
 class MessageIn(BaseModel):
+    # May be empty when the chat has pending artifacts: they are the question.
     content: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_MESSAGE_LENGTH)
+        str, StringConstraints(strip_whitespace=True, max_length=MAX_MESSAGE_LENGTH)
     ]
     current_page: Annotated[int, Field(ge=1)]
     # From pdf.js in the browser, so it matches exactly what the reader sees.
@@ -166,7 +186,7 @@ async def send_message(request: Request, chat_id: int, message: MessageIn) -> St
         ) from None
     except ChatNotFoundError:
         raise _chat_not_found() from None
-    except PageOutOfRangeError as error:
+    except (PageOutOfRangeError, EmptyMessageError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
 
     async def body() -> AsyncIterator[str]:
