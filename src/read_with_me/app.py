@@ -43,6 +43,15 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
             storage.close()
 
     app = FastAPI(title="Read With Me", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def revalidate_frontend(request, call_next):
+        # Frontend files are always revalidated, so edits show up on a plain reload.
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.include_router(books_router)
     app.include_router(chats_router)
     app.include_router(replies_router)
