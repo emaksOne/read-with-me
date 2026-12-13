@@ -382,6 +382,15 @@ body.resizing .viewer-container { pointer-events: none; }
   cursor: pointer;
 }
 
+.color-set { display: flex; align-items: center; gap: 6px; }
+.color-set[hidden] { display: none; }
+.color-set-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+}
+
 /* Highlights sit between the page image and the text layer and darken the page
  * like a marker, so the text stays readable and selectable on top. The page itself
  * is white in both themes, so they look the same in either. */

@@ -57,9 +57,22 @@ export function createColorPicker({ onPick, onRemove }) {
   input.type = "color";
   input.setAttribute("aria-label", "Custom color");
   custom.append(input);
-  // Fires when the picker closes with a color, not on every drag inside it.
-  input.addEventListener("change", () => onPick(input.value.toLowerCase()));
-  element.append(swatches, custom);
+  // The native picker has no confirm button of its own: a color chosen in it waits
+  // for "Set", which applies it.
+  const set = document.createElement("button");
+  set.type = "button";
+  set.className = "button primary color-set";
+  set.textContent = "Set";
+  set.hidden = true;
+  const dot = document.createElement("span");
+  dot.className = "color-set-dot";
+  set.prepend(dot);
+  input.addEventListener("input", () => {
+    dot.style.background = input.value;
+    set.hidden = false;
+  });
+  set.addEventListener("click", () => onPick(input.value.toLowerCase()));
+  element.append(swatches, custom, set);
   if (onRemove) {
     const remove = document.createElement("button");
     remove.type = "button";
@@ -91,6 +104,7 @@ export function createColorPicker({ onPick, onRemove }) {
       }),
     );
     input.value = selected ?? first;
+    set.hidden = true; // until a custom color is chosen
   }
   update(null);
   return { element, update };
