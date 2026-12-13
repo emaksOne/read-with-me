@@ -8,6 +8,7 @@ import {
   EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer,
 } from "./vendor/pdfjs/pdf_viewer.mjs";
 import { createFindBar } from "./find.js";
+import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { isMac } from "./layout.js";
 
 const { getDocument, GlobalWorkerOptions } = globalThis.pdfjsLib;
@@ -145,20 +146,35 @@ function fixGapSelection(container) {
 }
 
 /**
- * The "Add to chat" popup: shown on mouseup over the text layer while text is
+ * The popup next to a text selection, with "Add to chat" and "Highlight" (which
+ * opens a color choice): shown on mouseup over the text layer while text is
  * selected, hidden once the selection clears or the reader clicks elsewhere.
- * onAdd({ text, page }) gets the passage and the page its selection starts on.
+ * onAdd({ text, page }) gets the passage and the page its selection starts on;
+ * onHighlight(range, color) the selection's range and the chosen color.
  * Returns { hide() }.
  */
-function createSelectionPopup(container, onAdd) {
-  const popup = document.createElement("button");
-  popup.type = "button";
-  popup.className = "button primary selection-popup";
-  popup.textContent = "Add to chat";
+function createSelectionPopup(container, onAdd, onHighlight) {
+  const popup = document.createElement("div");
+  popup.className = "selection-popup";
   popup.hidden = true;
+  const actions = document.createElement("div");
+  actions.className = "selection-actions";
+  const addButton = document.createElement("button");
+  addButton.type = "button";
+  addButton.className = "button primary";
+  addButton.textContent = "Add to chat";
+  const highlightButton = document.createElement("button");
+  highlightButton.type = "button";
+  highlightButton.className = "button primary";
+  highlightButton.textContent = "Highlight";
+  actions.append(addButton, highlightButton);
+  const picker = createColorPicker({ onPick: (color) => highlight(color) });
+  picker.element.hidden = true;
+  popup.append(actions, picker.element);
   // After the viewer div: pdf.js needs that to stay the container's first child.
   container.append(popup);
   let passage = null;
+  let selectionRect = null; // where the popup hangs, for placing it again once it resizes
   // Whether the selection changed since the last mousedown: only a press that selected
   // something shows the popup, not a click that left an old selection in place.
   let selectedSincePress = false;
@@ -166,6 +182,8 @@ function createSelectionPopup(container, onAdd) {
   function hide() {
     popup.hidden = true;
     passage = null;
+    actions.hidden = false;
+    picker.element.hidden = true;
   }
 
   /** The selection as { text, page, range } if it starts in the text layer and stays
@@ -190,44 +208,59 @@ function createSelectionPopup(container, onAdd) {
       hide();
       return;
     }
-    passage = { text: found.text, page: found.page };
+    // The range is cloned: the selection may be gone by the time a color is picked.
+    passage = { text: found.text, page: found.page, range: found.range.cloneRange() };
     // Just below where the selection ends, kept inside the visible width.
     const rects = found.range.getClientRects();
-    const rect = rects.length ? rects[rects.length - 1] : found.range.getBoundingClientRect();
-    const bounds = container.getBoundingClientRect();
+    selectionRect = rects.length ? rects[rects.length - 1] : found.range.getBoundingClientRect();
     popup.hidden = false;
-    const maxLeft = container.scrollLeft + container.clientWidth - popup.offsetWidth - 8;
-    const left = rect.right - bounds.left + container.scrollLeft - popup.offsetWidth / 2;
-    popup.style.left = `${Math.max(container.scrollLeft + 8, Math.min(left, maxLeft))}px`;
-    popup.style.top = `${rect.bottom - bounds.top + container.scrollTop + 6}px`;
+    placePopup(container, popup, selectionRect);
+  }
+
+  function highlight(color) {
+    const picked = passage;
+    hide();
+    document.getSelection()?.removeAllRanges();
+    if (picked) onHighlight(picked.range, color);
   }
 
   // The selection settles only after mouseup (a click inside it collapses it then).
   container.addEventListener("mouseup", (event) => {
-    if (event.button !== 0 || event.target === popup) return;
+    if (event.button !== 0 || popup.contains(event.target)) return;
     setTimeout(() => {
       if (selectedSincePress) show();
     });
   });
   document.addEventListener("selectionchange", () => {
     selectedSincePress = true;
-    if (!popup.hidden && !selectedPassage()) hide();
+    // While colors are shown the range is already copied; focusing the color input may
+    // collapse the selection and must not close the popup under the reader.
+    if (!popup.hidden && picker.element.hidden && !selectedPassage()) hide();
   });
   document.addEventListener("mousedown", (event) => {
-    if (event.target === popup) return;
+    if (popup.contains(event.target)) return;
     selectedSincePress = false;
     hide();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") hide();
   });
-  // Clicking the popup must not clear the selection before the click lands.
-  popup.addEventListener("mousedown", (event) => event.preventDefault());
-  popup.addEventListener("click", () => {
+  // Clicking the popup must not clear the selection before the click lands. The
+  // color input is left alone so it can open; the range was copied for that.
+  popup.addEventListener("mousedown", (event) => {
+    if (event.target.type !== "color") event.preventDefault();
+  });
+  addButton.addEventListener("click", () => {
     const picked = passage;
     hide();
     document.getSelection()?.removeAllRanges();
-    if (picked) onAdd(picked);
+    if (picked) onAdd({ text: picked.text, page: picked.page });
+  });
+  highlightButton.addEventListener("click", () => {
+    actions.hidden = true;
+    picker.update(lastColor());
+    picker.element.hidden = false;
+    if (selectionRect) placePopup(container, popup, selectionRect);
   });
 
   return { hide };
@@ -437,7 +470,10 @@ export function createViewer(elements) {
   const stage = container.parentElement;
   const findBar = createFindBar(stage, eventBus);
   fixGapSelection(container);
-  const selectionPopup = createSelectionPopup(container, onAddSelection);
+  const highlights = createHighlights({ container, onError: (message) => showError(message) });
+  const selectionPopup = createSelectionPopup(container, onAddSelection, (range, color) =>
+    highlights.add(highlights.partsOf(range), color),
+  );
   const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
   );
@@ -538,6 +574,7 @@ export function createViewer(elements) {
   function unload() {
     readerOwnsPage = false;
     selectionPopup.hide();
+    highlights.clear();
     findBar.reset();
     regionCapture.cancel();
     loadingTask?.destroy();
@@ -600,6 +637,7 @@ export function createViewer(elements) {
       pageToRestore = Math.min(Math.max(book.last_page, 1), pdfDocument.numPages);
       pdfViewer.setDocument(pdfDocument);
       linkService.setDocument(pdfDocument);
+      highlights.load(bookId);
     } catch (error) {
       if (current !== generation) return;
       console.error(error);

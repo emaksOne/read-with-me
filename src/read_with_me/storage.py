@@ -1,5 +1,6 @@
 """SQLite repository. The only module that touches the database."""
 
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass, replace
@@ -64,6 +65,19 @@ _MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX artifacts_chat_id ON artifacts (chat_id);
     CREATE INDEX artifacts_message_id ON artifacts (message_id);
+    """,
+    """
+    CREATE TABLE highlights (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        page_number INTEGER NOT NULL,
+        -- JSON [[x, y, w, h], ...]: one box per line, as fractions of the page size.
+        rects TEXT NOT NULL,
+        text TEXT NOT NULL,
+        color TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX highlights_book_id ON highlights (book_id);
     """,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
@@ -188,6 +202,37 @@ class ArtifactImage:
 
 Role = Literal["user", "assistant"]
 MessageStatus = Literal["complete", "stopped", "error"]
+
+
+# One line's box on a page: x, y, width, height as fractions of the page's size.
+Rect = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class Highlight:
+    id: int
+    book_id: int
+    page_number: int
+    rects: tuple[Rect, ...]
+    text: str
+    color: str
+    created_at: str
+
+
+_HIGHLIGHT_COLUMNS = "id, book_id, page_number, rects, text, color, created_at"
+
+
+def _row_to_highlight(row: Any) -> Highlight:
+    id_, book_id, page_number, rects, text, color, created_at = row
+    return Highlight(
+        id=id_,
+        book_id=book_id,
+        page_number=page_number,
+        rects=tuple(cast(Rect, tuple(rect)) for rect in json.loads(rects)),
+        text=text,
+        color=color,
+        created_at=created_at,
+    )
 
 
 @dataclass(frozen=True)
@@ -566,6 +611,55 @@ class Storage:
                 return ArtifactDeletion.SENT
             self._conn.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
         return ArtifactDeletion.DELETED
+
+    def add_highlight(
+        self, book_id: int, *, page_number: int, rects: list[Rect], text: str, color: str
+    ) -> Highlight | None:
+        """Returns the new highlight, or None if there is no such book. Raises
+        PageOutOfRangeError if the book has no such page."""
+        with self._lock, self._conn:
+            book = self._select_book(book_id)
+            if book is None:
+                return None
+            check_page(book, page_number)
+            cursor = self._conn.execute(
+                "INSERT INTO highlights (book_id, page_number, rects, text, color) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (book_id, page_number, json.dumps(rects), text, color),
+            )
+            highlight = self._select_highlight(cursor.lastrowid)
+        assert highlight is not None
+        return highlight
+
+    def _select_highlight(self, highlight_id: int | None) -> Highlight | None:
+        row = self._conn.execute(
+            f"SELECT {_HIGHLIGHT_COLUMNS} FROM highlights WHERE id = ?", (highlight_id,)
+        ).fetchone()
+        return None if row is None else _row_to_highlight(row)
+
+    def list_highlights(self, book_id: int) -> list[Highlight] | None:
+        """The book's highlights by page, then oldest first; None if there is no such book."""
+        with self._lock:
+            if self._select_book(book_id) is None:
+                return None
+            rows = self._conn.execute(
+                f"SELECT {_HIGHLIGHT_COLUMNS} FROM highlights WHERE book_id = ? "
+                "ORDER BY page_number, id",
+                (book_id,),
+            ).fetchall()
+        return [_row_to_highlight(row) for row in rows]
+
+    def update_highlight_color(self, highlight_id: int, color: str) -> Highlight | None:
+        """Returns the updated highlight, or None if there is no such highlight."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE highlights SET color = ? WHERE id = ?", (color, highlight_id))
+            return self._select_highlight(highlight_id)
+
+    def delete_highlight(self, highlight_id: int) -> bool:
+        """Returns False if there was no such highlight."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute("DELETE FROM highlights WHERE id = ?", (highlight_id,))
+        return cursor.rowcount > 0
 
     def close(self) -> None:
         self._conn.close()
