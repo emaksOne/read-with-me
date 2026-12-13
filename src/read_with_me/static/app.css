@@ -365,8 +365,12 @@ body.resizing .viewer-container { pointer-events: none; }
 .color-swatch:hover,
 .color-custom:hover { border-color: var(--accent); }
 .color-swatch[aria-pressed="true"] { border-color: var(--fg); }
-/* The native input fills the circle; its own border and padding are hidden. */
-.color-custom { display: block; position: relative; }
+/* A rainbow circle; the native input is invisible on top of it and still opens the picker. */
+.color-custom {
+  display: block;
+  position: relative;
+  background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
+}
 .color-custom input {
   position: absolute;
   inset: -6px;
@@ -374,7 +378,7 @@ body.resizing .viewer-container { pointer-events: none; }
   height: 36px;
   padding: 0;
   border: 0;
-  background: none;
+  opacity: 0;
   cursor: pointer;
 }
 
