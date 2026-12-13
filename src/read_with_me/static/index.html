@@ -61,5 +61,16 @@
       </div>
     </aside>
   </div>
+
+  <dialog id="delete-dialog" class="dialog" aria-labelledby="delete-dialog-title">
+    <form method="dialog">
+      <h3 id="delete-dialog-title" class="dialog-title">Delete book?</h3>
+      <p class="dialog-text">“<span id="delete-dialog-book"></span>” and all its chats will be removed. This cannot be undone.</p>
+      <div class="dialog-actions">
+        <button class="button" type="submit" value="cancel" autofocus>Cancel</button>
+        <button class="button danger" type="submit" value="delete">Delete</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

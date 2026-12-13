@@ -56,10 +56,24 @@ def ingest(storage: Storage, books_dir: Path, data: bytes, filename: str) -> Boo
         (directory / PDF_FILENAME).write_bytes(data)
         (directory / TEXT_FILENAME).write_text(_page_marked_text(parsed.page_texts), "utf-8")
     except BaseException:
-        storage.delete_book(book.id)
-        shutil.rmtree(directory, ignore_errors=True)
+        remove_book(storage, books_dir, book.id)
         raise
     return book
+
+
+def remove_book(storage: Storage, books_dir: Path, book_id: int) -> bool:
+    """Delete a book's record and its whole directory. Returns False if there is no such book."""
+    if not storage.delete_book(book_id):
+        return False
+    # The record goes first: a leftover directory is harmless (ids are never reused),
+    # a record whose files are gone is not.
+    try:
+        shutil.rmtree(book_dir(books_dir, book_id))
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        log.warning("Could not remove the directory of deleted book %d: %s", book_id, error)
+    return True
 
 
 def _parse(data: bytes, filename: str) -> _ParsedPdf:

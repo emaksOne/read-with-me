@@ -51,10 +51,17 @@ function createPageSaver() {
       timer = setTimeout(flush, SAVE_DELAY_MS);
     },
     flush,
+    /** Drops a pending save for this book without sending it. */
+    discard(bookId) {
+      if (pending?.bookId !== bookId) return;
+      clearTimeout(timer);
+      timer = null;
+      pending = null;
+    },
   };
 }
 
-/** Wires the viewer to its DOM. Returns { open(bookId) }. */
+/** Wires the viewer to its DOM. Returns { open(bookId), close() }. */
 export function createViewer(elements) {
   const {
     container, toolbar, title, emptyNote, errorBox,
@@ -140,16 +147,35 @@ export function createViewer(elements) {
   // Each open() bumps this; an open that finds it changed was superseded by a newer click.
   let generation = 0;
 
-  async function open(bookId) {
-    if (bookId === openBookId) return;
-    const current = ++generation;
-    openBookId = bookId;
+  // Drops the open document, even if it is still loading.
+  function unload() {
     readerOwnsPage = false;
-    // Only one book at a time: drop the previous one, even if it is still loading.
     loadingTask?.destroy();
     loadingTask = null;
     pdfViewer.setDocument(null);
     linkService.setDocument(null);
+  }
+
+  /** Clears the viewer back to its empty state, e.g. after the open book was deleted. */
+  function close() {
+    generation++; // any open() still in flight is superseded
+    if (openBookId !== null) saver.discard(openBookId); // the book is gone; nothing to save
+    openBookId = null;
+    unload();
+    showError(null);
+    toolbar.hidden = true;
+    container.hidden = true;
+    emptyNote.hidden = false;
+    title.textContent = "";
+    title.title = "";
+  }
+
+  async function open(bookId) {
+    if (bookId === openBookId) return;
+    const current = ++generation;
+    openBookId = bookId;
+    // Only one book at a time.
+    unload();
 
     showError(null);
     emptyNote.hidden = true;
@@ -193,5 +219,5 @@ export function createViewer(elements) {
     }
   }
 
-  return { open };
+  return { open, close };
 }

@@ -107,6 +107,7 @@ def test_unknown_book_is_not_found(client: TestClient) -> None:
     assert client.get("/api/books/999").status_code == 404
     assert client.get("/api/books/999/file").status_code == 404
     assert client.patch("/api/books/999", json={"last_page": 1}).status_code == 404
+    assert client.delete("/api/books/999").status_code == 404
 
 
 def test_realistic_book_from_samples_is_ingested(client: TestClient, config: Config) -> None:
@@ -154,3 +155,21 @@ def test_last_page_outside_the_book_is_rejected(client: TestClient) -> None:
         assert response.status_code == 422, page
 
     assert client.get(f"/api/books/{book['id']}").json()["last_page"] == 2
+
+
+def test_deleted_book_is_gone_from_the_library_and_from_disk(
+    client: TestClient, config: Config
+) -> None:
+    kept = upload(client, text_pdf(PAGES, title="Kept")).json()
+    doomed = upload(client, text_pdf(PAGES, title="Doomed")).json()
+    doomed_dir = config.data_dir / "books" / str(doomed["id"])
+    assert doomed_dir.is_dir()
+
+    response = client.delete(f"/api/books/{doomed['id']}")
+
+    assert response.status_code == 204
+    assert [b["id"] for b in client.get("/api/books").json()] == [kept["id"]]
+    assert client.get(f"/api/books/{doomed['id']}").status_code == 404
+    assert client.get(f"/api/books/{doomed['id']}/file").status_code == 404
+    assert not doomed_dir.exists()
+    assert (config.data_dir / "books" / str(kept["id"]) / "book.pdf").is_file()

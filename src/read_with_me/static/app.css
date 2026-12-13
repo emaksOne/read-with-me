@@ -127,6 +127,34 @@ html, body {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.book-item {
+  position: relative;
+}
+.book-item .book { padding-right: 32px; }
+
+.book-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.book-item:hover .book-delete,
+.book-delete:focus-visible { opacity: 1; }
+/* No hover on touch screens: keep the action visible. */
+@media (hover: none) { .book-delete { opacity: 1; } }
+.book-delete:hover { color: var(--error); background: var(--bg); }
+
 .book-title {
   max-width: 100%;
   overflow: hidden;
@@ -221,3 +249,20 @@ html, body {
   --page-bg-color: #ffffff;
   filter: none;
 }
+
+/* Dialogs */
+
+.dialog {
+  max-width: 380px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+.dialog-title { margin: 0 0 8px; font-size: 15px; }
+.dialog-text { margin: 0 0 16px; color: var(--fg-muted); overflow-wrap: anywhere; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.button.danger { background: var(--error); border-color: var(--error); color: #fff; }
+.button.danger:hover:not(:disabled) { border-color: var(--fg); }

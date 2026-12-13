@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest
+from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest, remove_book
 from read_with_me.storage import Book, PageOutOfRangeError, Storage
 
 router = APIRouter(prefix="/api/books")
@@ -79,6 +79,12 @@ def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
     if book is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
     return BookOut.of(book)
+
+
+@router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_book(request: Request, book_id: int) -> None:
+    if not remove_book(_storage(request), _books_dir(request), book_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
 
 
 @router.get("/{book_id}/file")

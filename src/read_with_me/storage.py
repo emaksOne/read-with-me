@@ -126,9 +126,14 @@ class Storage:
             self._conn.execute("UPDATE books SET last_page = ? WHERE id = ?", (last_page, book_id))
             return self._select_book(book_id)
 
-    def delete_book(self, book_id: int) -> None:
+    def delete_book(self, book_id: int) -> bool:
+        """Deletes the book; foreign keys cascade to everything that belongs to it.
+
+        Returns False if there was no such book.
+        """
         with self._lock, self._conn:
-            self._conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
+            cursor = self._conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
+        return cursor.rowcount > 0
 
     def close(self) -> None:
         self._conn.close()

@@ -9,6 +9,8 @@ const bookList = document.getElementById("book-list");
 const emptyNote = document.getElementById("library-empty");
 const errorBox = document.getElementById("library-error");
 const statusBox = document.getElementById("library-status");
+const deleteDialog = document.getElementById("delete-dialog");
+const deleteDialogBook = document.getElementById("delete-dialog-book");
 
 const viewer = createViewer({
   container: document.getElementById("viewer-container"),
@@ -58,6 +60,40 @@ function openBook(bookId) {
   viewer.open(bookId);
 }
 
+/** Asks before deleting; resolves true only if the reader chose Delete. */
+function confirmDelete(book) {
+  deleteDialogBook.textContent = book.title;
+  deleteDialog.returnValue = "";
+  deleteDialog.showModal();
+  return new Promise((resolve) => {
+    deleteDialog.addEventListener("close", () => resolve(deleteDialog.returnValue === "delete"), {
+      once: true,
+    });
+  });
+}
+
+async function deleteBook(book) {
+  if (!(await confirmDelete(book))) return;
+  showError([]);
+  let response;
+  try {
+    response = await fetch(`/api/books/${book.id}`, { method: "DELETE" });
+  } catch {
+    showError([`Could not delete “${book.title}”: the app is not reachable.`]);
+    return;
+  }
+  // 404: already gone, which is what the reader wanted.
+  if (!response.ok && response.status !== 404) {
+    showError([await errorMessage(response)]);
+    return;
+  }
+  if (openBookId === book.id) {
+    openBookId = null;
+    viewer.close();
+  }
+  await loadBooks();
+}
+
 function renderBooks(books) {
   bookList.replaceChildren(
     ...books.map((book) => {
@@ -78,7 +114,15 @@ function renderBooks(books) {
         notice.textContent = NO_TEXT_NOTICE;
         button.append(notice);
       }
-      item.append(button);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "book-delete";
+      remove.textContent = "×";
+      remove.title = "Delete book";
+      remove.setAttribute("aria-label", `Delete “${book.title}”`);
+      remove.addEventListener("click", () => deleteBook(book));
+      item.className = "book-item";
+      item.append(button, remove);
       return item;
     }),
   );
