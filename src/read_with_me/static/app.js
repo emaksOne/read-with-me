@@ -1,5 +1,6 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
 
+import { createLayout } from "./layout.js";
 import { createViewer } from "./viewer.js";
 
 const library = document.getElementById("library");
@@ -11,6 +12,20 @@ const errorBox = document.getElementById("library-error");
 const statusBox = document.getElementById("library-status");
 const deleteDialog = document.getElementById("delete-dialog");
 const deleteDialogBook = document.getElementById("delete-dialog-book");
+
+createLayout({
+  shell: document.querySelector(".shell"),
+  library: {
+    pane: library,
+    toggle: document.getElementById("toggle-library"),
+    handle: document.getElementById("library-resizer"),
+  },
+  chat: {
+    pane: document.getElementById("chat"),
+    toggle: document.getElementById("toggle-chat"),
+    handle: document.getElementById("chat-resizer"),
+  },
+});
 
 const viewer = createViewer({
   container: document.getElementById("viewer-container"),

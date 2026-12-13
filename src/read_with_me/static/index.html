@@ -24,23 +24,33 @@
         <p id="library-empty" class="empty">No books yet. Add a PDF or drop one here.</p>
       </div>
       <div class="drop-hint" aria-hidden="true">Drop PDF to add it</div>
+      <div id="library-resizer" class="resizer" role="separator" aria-orientation="vertical"
+           aria-label="Resize library" aria-controls="library" tabindex="0"></div>
     </aside>
 
     <main id="viewer" class="pane viewer" aria-label="Viewer">
-      <header id="viewer-toolbar" class="pane-header viewer-toolbar" hidden>
-        <span id="viewer-title" class="viewer-title"></span>
-        <div class="viewer-controls">
-          <span class="page-nav">
-            <input id="page-input" class="page-input" type="number" min="1" inputmode="numeric" aria-label="Page number">
-            <span id="page-count" class="page-count"></span>
-          </span>
-          <span class="zoom" role="group" aria-label="Zoom">
-            <button id="zoom-out" class="button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
-            <span id="zoom-level" class="zoom-level" aria-live="polite"></span>
-            <button id="zoom-in" class="button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-            <button id="fit-width" class="button" type="button">Fit width</button>
-          </span>
+      <header class="pane-header viewer-header">
+        <button id="toggle-library" class="icon-button" type="button" aria-controls="library" aria-label="Library">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor"/><path d="M6 2.5v11" stroke="currentColor"/></svg>
+        </button>
+        <div id="viewer-toolbar" class="viewer-toolbar" hidden>
+          <span id="viewer-title" class="viewer-title"></span>
+          <div class="viewer-controls">
+            <span class="page-nav">
+              <input id="page-input" class="page-input" type="number" min="1" inputmode="numeric" aria-label="Page number">
+              <span id="page-count" class="page-count"></span>
+            </span>
+            <span class="zoom" role="group" aria-label="Zoom">
+              <button id="zoom-out" class="button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+              <span id="zoom-level" class="zoom-level" aria-live="polite"></span>
+              <button id="zoom-in" class="button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+              <button id="fit-width" class="button" type="button">Fit width</button>
+            </span>
+          </div>
         </div>
+        <button id="toggle-chat" class="icon-button" type="button" aria-controls="chat" aria-label="Chat">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor"/><path d="M10 2.5v11" stroke="currentColor"/></svg>
+        </button>
       </header>
       <div class="viewer-stage">
         <p id="viewer-error" class="error viewer-error" role="alert" hidden></p>
@@ -53,6 +63,8 @@
     </main>
 
     <aside id="chat" class="pane chat" aria-label="Chat">
+      <div id="chat-resizer" class="resizer" role="separator" aria-orientation="vertical"
+           aria-label="Resize chat" aria-controls="chat" tabindex="0"></div>
       <header class="pane-header">
         <h2>Chat</h2>
       </header>

@@ -38,11 +38,16 @@ html, body {
   color: var(--fg);
 }
 
+/* Side widths come from layout.js (0px when hidden); caps keep the viewer usable on narrow windows. */
 .shell {
   display: grid;
-  grid-template-columns: var(--library-width) minmax(0, 1fr) var(--chat-width);
+  grid-template-columns: min(var(--library-width), 40vw) minmax(0, 1fr) min(var(--chat-width), 50vw);
+  grid-template-areas: "library viewer chat";
   height: 100vh;
 }
+.library { grid-area: library; }
+.viewer { grid-area: viewer; }
+.chat { grid-area: chat; }
 
 .pane {
   display: flex;
@@ -60,7 +65,8 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 16px;
+  min-height: 49px; /* same height in all three panes, so their bottom borders line up */
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -99,7 +105,43 @@ html, body {
 .button:hover:not(:disabled) { border-color: var(--accent); }
 .button:disabled { opacity: 0.5; cursor: default; }
 
-.library { position: relative; }
+.library, .chat { position: relative; }
+
+/* Dividers: a thin hit area on each side pane's inner edge. */
+.resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.library .resizer { right: 0; }
+.chat .resizer { left: 0; }
+.resizer:hover,
+.resizer:focus-visible,
+body.resizing .resizer { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
+
+/* While dragging: keep the col-resize cursor everywhere and don't select text. */
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing .viewer-container { pointer-events: none; }
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.icon-button:hover { background: var(--border); color: var(--fg); }
+.icon-button.active { color: var(--fg); }
 
 .book-list {
   list-style: none;
@@ -191,7 +233,16 @@ html, body {
 
 /* Viewer */
 
-.viewer-toolbar { padding: 8px 12px; }
+.viewer-header { padding: 8px 12px; }
+
+.viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
 
 .viewer-title {
   min-width: 0;
