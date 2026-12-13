@@ -61,6 +61,15 @@ def history(client: TestClient, chat_id: int) -> list[tuple[str, str, str]]:
     return [(m["role"], m["content"], m["status"]) for m in response.json()]
 
 
+def history_with_errors(
+    client: TestClient, chat_id: int
+) -> list[tuple[str, str, str, str | None]]:
+    """The chat's messages as (role, content, status, error_kind)."""
+    response = client.get(f"/api/chats/{chat_id}/messages")
+    assert response.status_code == 200
+    return [(m["role"], m["content"], m["status"], m["error_kind"]) for m in response.json()]
+
+
 def user_text(provider: FakeProvider, request_index: int = -1) -> str:
     """The text the provider was asked, all parts joined."""
     content = provider.requests[request_index].user_content

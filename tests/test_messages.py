@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta
-from tests.chat_helpers import add_book, ask, history, new_chat, user_text
+from tests.chat_helpers import add_book, ask, history, history_with_errors, new_chat, user_text
 from tests.fake_provider import FakeProvider
 
 
@@ -162,8 +162,7 @@ def test_a_provider_error_is_streamed_and_kept_with_the_partial_reply(
             "reset_at": "2026-12-13T18:00:00+00:00",
         },
     )
-    messages = client.get(f"/api/chats/{chat['id']}/messages").json()
-    assert [(m["role"], m["content"], m["status"], m["error_kind"]) for m in messages] == [
+    assert history_with_errors(client, chat["id"]) == [
         ("user", "What is a gradient?", "complete", None),
         ("assistant", "Partial", "error", "usage_limit"),
     ]
@@ -180,6 +179,44 @@ def test_a_reply_that_ends_without_done_is_an_error(
     assert events[-1][0] == "error"
     assert events[-1][1]["kind"] == "other"
     assert history(client, chat["id"])[-1] == ("assistant", "Cut off", "error")
+
+
+def test_a_failed_reply_and_its_kind_show_when_history_reloads_and_the_question_can_be_resent(
+    client: TestClient, provider: FakeProvider, config: Config
+) -> None:
+    chat = new_chat(client, add_book(client)["id"])
+    provider.will_reply(ProviderError("not_logged_in", "Run `claude` and log in."))
+
+    failed = ask(client, chat["id"], "What is a gradient?")
+    ask(client, chat["id"], "What is a gradient?")  # the reader resends it
+
+    assert failed == [
+        ("error", {"kind": "not_logged_in", "message": "Run `claude` and log in.", "reset_at": None})
+    ]
+    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+        reloaded = history_with_errors(restarted, chat["id"])
+    assert reloaded == [
+        ("user", "What is a gradient?", "complete", None),
+        ("assistant", "", "error", "not_logged_in"),
+        ("user", "What is a gradient?", "complete", None),
+        ("assistant", "OK.", "complete", None),
+    ]
+
+
+def test_a_provider_that_crashes_is_an_inline_error_and_the_app_keeps_working(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    chat = new_chat(client, add_book(client)["id"])
+    provider.will_reply(TextDelta("Partial"), RuntimeError("the CLI went away"))
+
+    events = ask(client, chat["id"])
+
+    assert events[-1][0] == "error"
+    assert events[-1][1]["kind"] == "other"
+    assert "the CLI went away" not in events[-1][1]["message"]
+    assert history(client, chat["id"])[-1] == ("assistant", "Partial", "error")
+    assert client.get("/api/status").json()["replying"] is False
+    assert ask(client, chat["id"])[-1] == ("done", {})
 
 
 def test_messages_to_an_unknown_chat_or_page_or_blank_are_refused(

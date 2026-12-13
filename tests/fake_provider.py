@@ -14,7 +14,8 @@ class Pause:
     seconds: float
 
 
-ScriptStep = ProviderEvent | Pause
+# An exception step is raised, as a crashing provider would.
+ScriptStep = ProviderEvent | Pause | Exception
 
 DEFAULT_REPLY: tuple[ScriptStep, ...] = (TextDelta("OK."), Done())
 
@@ -39,5 +40,7 @@ class FakeProvider:
         for step in steps:
             if isinstance(step, Pause):
                 await asyncio.sleep(step.seconds)
+            elif isinstance(step, Exception):
+                raise step
             else:
                 yield step

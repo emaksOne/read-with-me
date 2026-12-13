@@ -15,6 +15,22 @@ const ERROR_NOTES = {
   other: "The reply failed.",
 };
 
+/** When a usage limit resets, in the reader's time zone: the time alone if it is today. */
+function resetTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+}
+
+/** The note for an SSE error event: its message, and when a usage limit resets. */
+function errorNote({ kind, message, reset_at }) {
+  const note = message || ERROR_NOTES[kind] || ERROR_NOTES.other;
+  const resets = reset_at ? resetTime(reset_at) : null;
+  return resets ? `${note} It resets at ${resets}.` : note;
+}
+
 /** An Error's message fit to show; fetch() itself fails with a TypeError when offline. */
 const describe = (error) =>
   error instanceof TypeError ? "the app is not reachable." : error.message;
@@ -232,7 +248,7 @@ export function createConversation(elements) {
           pendingFrame ||= requestAnimationFrame(renderReply);
         } else if (event === "error") {
           finished = true;
-          addNote(assistant, "error", data.message || ERROR_NOTES[data.kind] || ERROR_NOTES.other);
+          addNote(assistant, "error", errorNote(data));
         } else if (event === "stopped") {
           finished = true;
           addNote(assistant, "stopped", "Stopped.");

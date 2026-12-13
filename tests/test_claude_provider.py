@@ -7,7 +7,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from claude_agent_sdk import Message, ResultError
+from claude_agent_sdk import (
+    AssistantMessage,
+    Message,
+    RateLimitEvent,
+    RateLimitInfo,
+    ResultError,
+    ResultMessage,
+    SystemMessage,
+    TextBlock,
+)
+
+from claude_agent_sdk.types import AssistantMessageError
 
 from read_with_me import claude_provider
 from read_with_me.claude_provider import ClaudeProvider, claude_options
@@ -89,19 +100,32 @@ def cli_error_result(**fields: Any) -> ResultError:
     return ResultError("Claude Code returned an error result", data=data, exit_code=1)
 
 
-def stream_with_cli_failing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
+def stream_with_cli(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *messages: Message,
+    then_raise: Exception | None = None,
 ) -> list[ProviderEvent]:
-    async def failing_query(**_: Any) -> AsyncIterator[Message]:
-        raise error
-        yield  # an async generator, like the SDK's query()
+    """Streams a reply while the CLI sends these messages, then fails if told to."""
 
-    monkeypatch.setattr(claude_provider, "query", failing_query)
+    async def scripted_query(**_: Any) -> AsyncIterator[Message]:
+        for message in messages:
+            yield message
+        if then_raise is not None:
+            raise then_raise
+
+    monkeypatch.setattr(claude_provider, "query", scripted_query)
 
     async def collect() -> list[ProviderEvent]:
         return [event async for event in ClaudeProvider().stream(request(tmp_path))]
 
     return asyncio.run(collect())
+
+
+def stream_with_cli_failing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
+) -> list[ProviderEvent]:
+    return stream_with_cli(monkeypatch, tmp_path, then_raise=error)
 
 
 def test_a_session_the_cli_cannot_find_is_reported_as_lost(
@@ -123,6 +147,113 @@ def test_other_cli_failures_are_errors(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert len(events) == 1
     assert isinstance(events[0], ProviderError)
     assert events[0].kind == "other"
+
+
+CLI_SESSION = "8361da84-1ab3-4649-95f0-3fd4a8c0b706"
+INIT_MESSAGE = SystemMessage(
+    "init", {"type": "system", "subtype": "init", "session_id": CLI_SESSION}
+)
+
+
+def failed_reply(error: AssistantMessageError, text: str) -> AssistantMessage:
+    """The synthetic reply the CLI sends when an API call fails."""
+    return AssistantMessage([TextBlock(text)], model="<synthetic>", error=error, session_id=CLI_SESSION)
+
+
+def failed_turn(error: AssistantMessageError, text: str) -> tuple[AssistantMessage, ResultMessage]:
+    """How the CLI reports a failed API call: a synthetic reply, then an error result.
+    (The SDK raises ResultError after it, but the provider has stopped reading by then.)"""
+    return (
+        failed_reply(error, text),
+        ResultMessage(
+            subtype="success",
+            duration_ms=87,
+            duration_api_ms=0,
+            is_error=True,
+            num_turns=1,
+            session_id=CLI_SESSION,
+            result=text,
+        ),
+    )
+
+
+def test_a_cli_that_is_not_logged_in_says_to_run_claude_and_log_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # As the real CLI reported it, run with an empty config directory.
+    events = stream_with_cli(
+        monkeypatch,
+        tmp_path,
+        INIT_MESSAGE,
+        *failed_turn("authentication_failed", "Not logged in · Please run /login"),
+    )
+
+    assert events[:-1] == [SessionStarted(CLI_SESSION)]
+    error = events[-1]
+    assert isinstance(error, ProviderError)
+    assert error.kind == "not_logged_in"
+    assert "Run `claude`" in error.message
+    assert "log in" in error.message
+
+
+def test_a_usage_limit_carries_the_time_it_resets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rejected = RateLimitEvent(
+        RateLimitInfo(status="rejected", resets_at=1_797_184_800),  # 2026-12-13 18:00 UTC
+        uuid="rate-limit-1",
+        session_id=CLI_SESSION,
+    )
+
+    events = stream_with_cli(
+        monkeypatch, tmp_path, INIT_MESSAGE, rejected, *failed_turn("rate_limit", "Limit reached")
+    )
+
+    error = events[-1]
+    assert isinstance(error, ProviderError)
+    assert error.kind == "usage_limit"
+    assert error.reset_at == "2026-12-13T18:00:00+00:00"
+
+
+def test_a_usage_limit_without_a_reset_time_has_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    events = stream_with_cli(
+        monkeypatch, tmp_path, INIT_MESSAGE, *failed_turn("rate_limit", "Limit reached")
+    )
+
+    error = events[-1]
+    assert isinstance(error, ProviderError)
+    assert (error.kind, error.reset_at) == ("usage_limit", None)
+
+
+def test_a_known_failure_keeps_its_kind_when_the_sdk_raises_without_a_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    events = stream_with_cli(
+        monkeypatch,
+        tmp_path,
+        INIT_MESSAGE,
+        failed_reply("authentication_failed", "Not logged in · Please run /login"),
+        then_raise=cli_error_result(),
+    )
+
+    error = events[-1]
+    assert isinstance(error, ProviderError)
+    assert error.kind == "not_logged_in"
+
+
+def test_any_other_api_failure_is_an_other_error_with_its_details(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    events = stream_with_cli(
+        monkeypatch, tmp_path, INIT_MESSAGE, *failed_turn("server_error", "API Error: 529 Overloaded")
+    )
+
+    error = events[-1]
+    assert isinstance(error, ProviderError)
+    assert error.kind == "other"
+    assert "529 Overloaded" in error.message
 
 
 @pytest.mark.live
