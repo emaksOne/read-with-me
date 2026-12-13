@@ -5,6 +5,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from read_with_me.provider import TextPart
+from tests.fake_provider import FakeProvider
 from tests.pdf_fixtures import text_pdf
 
 
@@ -57,3 +59,9 @@ def history(client: TestClient, chat_id: int) -> list[tuple[str, str, str]]:
     response = client.get(f"/api/chats/{chat_id}/messages")
     assert response.status_code == 200
     return [(m["role"], m["content"], m["status"]) for m in response.json()]
+
+
+def user_text(provider: FakeProvider, request_index: int = -1) -> str:
+    """The text the provider was asked, all parts joined."""
+    content = provider.requests[request_index].user_content
+    return "\n".join(part.text for part in content if isinstance(part, TextPart))

@@ -5,8 +5,8 @@ from fastapi.testclient import TestClient
 
 from read_with_me.app import create_app
 from read_with_me.config import Config
-from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta, TextPart
-from tests.chat_helpers import add_book, ask, history, new_chat
+from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta
+from tests.chat_helpers import add_book, ask, history, new_chat, user_text
 from tests.fake_provider import FakeProvider
 
 
@@ -79,11 +79,6 @@ def test_a_renamed_chat_keeps_its_name(client: TestClient) -> None:
     ask(client, chat["id"], "What is a gradient?")
 
     assert chat_title(client, chat) == "Chapter 3"
-
-
-def user_text(provider: FakeProvider) -> str:
-    request = provider.last_request
-    return "\n".join(part.text for part in request.user_content if isinstance(part, TextPart))
 
 
 def test_the_assistant_is_told_the_book_page_question_and_model(

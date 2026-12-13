@@ -48,6 +48,14 @@ class SessionStarted:
 
 
 @dataclass(frozen=True)
+class SessionNotFound:
+    """The session to resume no longer exists, so nothing was answered.
+
+    Comes first and alone: the stream ends after it.
+    """
+
+
+@dataclass(frozen=True)
 class Done:
     pass
 
@@ -60,10 +68,10 @@ class ProviderError:
     reset_at: str | None = None
 
 
-ProviderEvent = TextDelta | SessionStarted | Done | ProviderError
+ProviderEvent = TextDelta | SessionStarted | SessionNotFound | Done | ProviderError
 
 
 class ChatProvider(Protocol):
     def stream(self, request: ChatRequest) -> AsyncGenerator[ProviderEvent]:
-        """Streams the reply. Ends after Done or ProviderError."""
+        """Streams the reply. Ends after Done, ProviderError or SessionNotFound."""
         ...

@@ -18,6 +18,7 @@ from claude_agent_sdk import (
     ClaudeSDKError,
     CLINotFoundError,
     RateLimitEvent,
+    ResultError,
     ResultMessage,
     StreamEvent,
     SystemMessage,
@@ -31,6 +32,7 @@ from read_with_me.provider import (
     ImagePart,
     ProviderError,
     ProviderEvent,
+    SessionNotFound,
     SessionStarted,
     TextDelta,
     TextPart,
@@ -162,6 +164,12 @@ class ClaudeProvider:
             yield ProviderError("other", "The Claude Code CLI could not be found.")
             return
         except ClaudeSDKError as error:
+            # Lost before anything was streamed, as the CLI checks the session on startup.
+            started = session_id is not None or wrote_text
+            if request.resume_session_id and not started and _is_session_not_found(error):
+                log.info("Claude has no session %s to resume", request.resume_session_id)
+                yield SessionNotFound()
+                return
             log.error("Claude failed: %s", error)
             if error_kind is not None:
                 yield _error(error_kind, None, reset_at)
@@ -177,6 +185,14 @@ def _session_id(message: object) -> str | None:
         return value if isinstance(value, str) else None
     value = getattr(message, "session_id", None)
     return value if isinstance(value, str) and value else None
+
+
+def _is_session_not_found(error: ClaudeSDKError) -> bool:
+    """Whether the CLI refused to start because the session to resume does not exist."""
+    return (
+        isinstance(error, ResultError)
+        and error.data.get("startup_failure_reason") == "resume_target_not_found"
+    )
 
 
 def _error_kind(error: str) -> ErrorKind:

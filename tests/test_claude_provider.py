@@ -1,16 +1,22 @@
-"""ClaudeProvider: the SDK options it runs Claude with, and an opt-in live smoke test."""
+"""ClaudeProvider: the SDK options it runs Claude with, how it reads CLI failures,
+and opt-in live tests."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from claude_agent_sdk import Message, ResultError
 
+from read_with_me import claude_provider
 from read_with_me.claude_provider import ClaudeProvider, claude_options
 from read_with_me.provider import (
     ChatRequest,
     Done,
     ProviderError,
     ProviderEvent,
+    SessionNotFound,
     SessionStarted,
     TextDelta,
     TextPart,
@@ -66,6 +72,75 @@ def test_claude_runs_in_the_book_folder_with_the_subscription_login(tmp_path: Pa
     # No settings or MCP servers from elsewhere can widen what Claude may do.
     assert options.setting_sources == []
     assert options.strict_mcp_config
+
+
+LOST_SESSION = "00000000-0000-4000-8000-000000000000"
+
+
+def cli_error_result(**fields: Any) -> ResultError:
+    """The error the SDK raises when the CLI reports a failed run, as it reports it."""
+    data = {
+        "type": "result",
+        "subtype": "error_during_execution",
+        "is_error": True,
+        "num_turns": 0,
+        "session_id": LOST_SESSION,
+    } | fields
+    return ResultError("Claude Code returned an error result", data=data, exit_code=1)
+
+
+def stream_with_cli_failing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
+) -> list[ProviderEvent]:
+    async def failing_query(**_: Any) -> AsyncIterator[Message]:
+        raise error
+        yield  # an async generator, like the SDK's query()
+
+    monkeypatch.setattr(claude_provider, "query", failing_query)
+
+    async def collect() -> list[ProviderEvent]:
+        return [event async for event in ClaudeProvider().stream(request(tmp_path))]
+
+    return asyncio.run(collect())
+
+
+def test_a_session_the_cli_cannot_find_is_reported_as_lost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    error = cli_error_result(
+        errors=[f"No conversation found with session ID: {LOST_SESSION}"],
+        startup_failure_reason="resume_target_not_found",
+    )
+
+    assert stream_with_cli_failing(monkeypatch, tmp_path, error) == [SessionNotFound()]
+
+
+def test_other_cli_failures_are_errors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    error = cli_error_result(errors=["Something else broke"])
+
+    events = stream_with_cli_failing(monkeypatch, tmp_path, error)
+
+    assert len(events) == 1
+    assert isinstance(events[0], ProviderError)
+    assert events[0].kind == "other"
+
+
+@pytest.mark.live
+def test_live_claude_reports_a_session_it_cannot_find_as_lost(tmp_path: Path) -> None:
+    # The CLI refuses the resume before calling the model: this uses no quota.
+    lost = ChatRequest(
+        system_prompt="You are terse.",
+        user_content=(TextPart("Hi"),),
+        model="haiku",
+        working_directory=tmp_path,
+        allowed_tools=("Read",),
+        resume_session_id=LOST_SESSION,
+    )
+
+    async def collect() -> list[ProviderEvent]:
+        return [event async for event in ClaudeProvider().stream(lost)]
+
+    assert asyncio.run(collect()) == [SessionNotFound()]
 
 
 @pytest.mark.live

@@ -4,15 +4,18 @@ It persists the user message (auto-naming a new chat from it), builds the prompt
 streams the provider's events to the caller, keeps the provider session id on the
 chat for the next message, and persists the reply however it ends.
 
+If the provider has lost the session to resume, the message is sent once more in a
+new session, with a transcript of the chat so far; the reader sees one reply.
+
 Only one reply is in progress across the app. It runs as its own task, so it keeps
 going (and is saved) if the browser that asked drops the connection; stop() cancels it.
 """
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from read_with_me import prompt
@@ -22,7 +25,7 @@ from read_with_me.provider import (
     ChatRequest,
     Done,
     ProviderError,
-    ProviderEvent,
+    SessionNotFound,
     SessionStarted,
     TextDelta,
 )
@@ -47,7 +50,7 @@ class Stopped:
     """The reply was stopped by the reader; its partial text is kept."""
 
 
-ReplyEvent = ProviderEvent | Stopped
+ReplyEvent = TextDelta | SessionStarted | Done | ProviderError | Stopped
 
 
 @dataclass(frozen=True)
@@ -103,9 +106,10 @@ class ChatService:
             raise PageOutOfRangeError(
                 f"Page {current_page} is not in this book (pages 1–{book.page_count})."
             )
-        if self._storage.add_user_message(
+        user_message = self._storage.add_user_message(
             chat_id, content, rename=(NEW_CHAT_TITLE, auto_title(content))
-        ) is None:
+        )
+        if user_message is None:
             raise ChatNotFoundError(chat_id)
         request = ChatRequest(
             system_prompt=prompt.system_prompt(book.title),
@@ -115,13 +119,24 @@ class ChatService:
             allowed_tools=self._allowed_tools,
             resume_session_id=chat.session_id,
         )
+
+        def in_new_session() -> ChatRequest:
+            """The request again, for a new session that is told the chat so far."""
+            earlier = [m for m in self._storage.list_messages(chat_id) or [] if m.id < user_message.id]
+            return replace(
+                request,
+                resume_session_id=None,
+                user_content=prompt.user_content(
+                    current_page, current_page_text, content, earlier_messages=earlier
+                ),
+            )
         events: asyncio.Queue[ReplyEvent | None] = asyncio.Queue()
         started = False
 
         async def run() -> None:
             nonlocal started
             started = True
-            async for event in self._reply(chat, request):
+            async for event in self._reply(chat, request, in_new_session):
                 events.put_nowait(event)
 
         # Ends the event stream however the task ends, even if it never got to run.
@@ -168,26 +183,40 @@ class ChatService:
         await asyncio.wait([latest.task])
         return True
 
-    async def _reply(self, chat: Chat, request: ChatRequest) -> AsyncIterator[ProviderEvent]:
+    async def _reply(
+        self, chat: Chat, request: ChatRequest, in_new_session: Callable[[], ChatRequest]
+    ) -> AsyncIterator[ReplyEvent]:
         text: list[str] = []
         status: MessageStatus = "stopped"
         error_kind: str | None = None
         try:
-            # aclosing: a cancelled reply must stop the provider now, not at garbage collection.
-            async with aclosing(self._provider.stream(request)) as events:
-                async for event in events:
-                    match event:
-                        case TextDelta(delta):
-                            text.append(delta)
-                        case SessionStarted(session_id):
-                            self._storage.set_chat_session(chat.id, session_id)
-                        case Done():
-                            status = "complete"
-                        case ProviderError(kind):
-                            status, error_kind = "error", kind
-                    yield event
-                    if isinstance(event, Done | ProviderError):
-                        return
+            while True:
+                session_lost = False
+                # aclosing: a cancelled reply must stop the provider now, not at garbage collection.
+                async with aclosing(self._provider.stream(request)) as events:
+                    async for event in events:
+                        if isinstance(event, SessionNotFound):
+                            # Only a resumed session can be lost, so this retries once at most.
+                            if request.resume_session_id is None:
+                                raise RuntimeError("The provider lost a session it was not given")
+                            session_lost = True
+                            break
+                        match event:
+                            case TextDelta(delta):
+                                text.append(delta)
+                            case SessionStarted(session_id):
+                                self._storage.set_chat_session(chat.id, session_id)
+                            case Done():
+                                status = "complete"
+                            case ProviderError(kind):
+                                status, error_kind = "error", kind
+                        yield event
+                        if isinstance(event, Done | ProviderError):
+                            return
+                if not session_lost:
+                    break
+                log.info("Chat %s lost its session; asking again in a new one", chat.id)
+                request = in_new_session()
             # The provider stopped without saying how the reply ended.
             status, error_kind = "error", "other"
             yield ProviderError("other", "The reply ended unexpectedly. Please try again.")
