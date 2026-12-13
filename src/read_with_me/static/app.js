@@ -1,1 +1,131 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
+
+const library = document.getElementById("library");
+const addButton = document.getElementById("add-book");
+const fileInput = document.getElementById("add-book-input");
+const bookList = document.getElementById("book-list");
+const emptyNote = document.getElementById("library-empty");
+const errorBox = document.getElementById("library-error");
+const statusBox = document.getElementById("library-status");
+
+const NO_TEXT_NOTICE =
+  "No text layer (scanned PDF): text selection and AI book search won't work.";
+
+async function errorMessage(response) {
+  try {
+    const body = await response.json();
+    if (typeof body.detail === "string") return body.detail;
+  } catch {
+    // fall through to the generic message
+  }
+  return `Something went wrong (HTTP ${response.status}).`;
+}
+
+function showError(messages) {
+  errorBox.textContent = messages.join("\n");
+  errorBox.hidden = messages.length === 0;
+}
+
+function renderBooks(books) {
+  bookList.replaceChildren(
+    ...books.map((book) => {
+      const item = document.createElement("li");
+      item.className = "book";
+      item.dataset.bookId = String(book.id);
+      const title = document.createElement("span");
+      title.className = "book-title";
+      title.textContent = book.title;
+      title.title = book.title;
+      item.append(title);
+      if (!book.has_text_layer) {
+        const notice = document.createElement("span");
+        notice.className = "book-notice";
+        notice.textContent = NO_TEXT_NOTICE;
+        item.append(notice);
+      }
+      return item;
+    }),
+  );
+  emptyNote.hidden = books.length > 0;
+}
+
+async function loadBooks() {
+  let response;
+  try {
+    response = await fetch("/api/books");
+  } catch {
+    showError(["Could not load the library: the app is not reachable."]);
+    return;
+  }
+  if (!response.ok) {
+    showError([await errorMessage(response)]);
+    return;
+  }
+  renderBooks(await response.json());
+}
+
+async function uploadBooks(files) {
+  if (files.length === 0) return;
+  showError([]);
+  const errors = [];
+  addButton.disabled = true;
+  try {
+    for (const file of files) {
+      statusBox.textContent = `Adding “${file.name}”…`;
+      statusBox.hidden = false;
+      const form = new FormData();
+      form.append("file", file);
+      try {
+        const response = await fetch("/api/books", { method: "POST", body: form });
+        if (!response.ok) errors.push(await errorMessage(response));
+      } catch {
+        errors.push(`Could not add “${file.name}”: the app is not reachable.`);
+      }
+    }
+  } finally {
+    addButton.disabled = false;
+    statusBox.hidden = true;
+  }
+  showError(errors);
+  await loadBooks();
+}
+
+addButton.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => {
+  const files = [...fileInput.files];
+  fileInput.value = ""; // allow picking the same file again
+  uploadBooks(files);
+});
+
+// Drag and drop onto the sidebar. Count enter/leave pairs: they fire for children too.
+let dragDepth = 0;
+const carriesFiles = (event) => event.dataTransfer?.types.includes("Files");
+
+library.addEventListener("dragenter", (event) => {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  dragDepth += 1;
+  library.classList.add("drop-target");
+});
+library.addEventListener("dragover", (event) => {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+});
+library.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) library.classList.remove("drop-target");
+});
+library.addEventListener("drop", (event) => {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  library.classList.remove("drop-target");
+  uploadBooks([...event.dataTransfer.files]);
+});
+
+// A file dropped anywhere else must not make the browser navigate away to it.
+window.addEventListener("dragover", (event) => event.preventDefault());
+window.addEventListener("drop", (event) => event.preventDefault());
+
+loadBooks();

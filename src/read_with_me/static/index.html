@@ -13,10 +13,16 @@
     <aside id="library" class="pane library" aria-label="Library">
       <header class="pane-header">
         <h2>Library</h2>
+        <button id="add-book" class="button" type="button">Add book</button>
+        <input id="add-book-input" type="file" accept="application/pdf,.pdf" multiple hidden>
       </header>
       <div class="pane-body">
-        <p class="empty">No books yet.</p>
+        <p id="library-error" class="error" role="alert" hidden></p>
+        <p id="library-status" class="status" role="status" hidden></p>
+        <ul id="book-list" class="book-list" aria-label="Books"></ul>
+        <p id="library-empty" class="empty">No books yet. Add a PDF or drop one here.</p>
       </div>
+      <div class="drop-hint" aria-hidden="true">Drop PDF to add it</div>
     </aside>
 
     <main id="viewer" class="pane viewer" aria-label="Viewer">

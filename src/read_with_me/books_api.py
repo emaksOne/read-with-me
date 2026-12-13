@@ -1,0 +1,77 @@
+"""HTTP routes for the library: thin layer over ingestion and storage."""
+
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest
+from read_with_me.storage import Book, Storage
+
+router = APIRouter(prefix="/api/books")
+
+
+class BookOut(BaseModel):
+    id: int
+    title: str
+    filename: str
+    page_count: int
+    has_text_layer: bool
+    last_page: int
+    active_chat_id: int | None
+    created_at: str
+
+    @classmethod
+    def of(cls, book: Book) -> "BookOut":
+        return cls.model_validate(book, from_attributes=True)
+
+
+def _storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.storage
+    return storage
+
+
+def _books_dir(request: Request) -> Path:
+    books_dir: Path = request.app.state.books_dir
+    return books_dir
+
+
+def _get_book(request: Request, book_id: int) -> Book:
+    book = _storage(request).get_book(book_id)
+    if book is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
+    return book
+
+
+# Sync handlers: FastAPI runs them in a worker thread, keeping PDF parsing off the event loop.
+@router.post("", status_code=status.HTTP_201_CREATED)
+def add_book(request: Request, file: Annotated[UploadFile, File()]) -> BookOut:
+    filename = file.filename or "Untitled.pdf"
+    try:
+        book = ingest(_storage(request), _books_dir(request), file.file.read(), filename)
+    except NotAPdfError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    return BookOut.of(book)
+
+
+@router.get("")
+def list_books(request: Request) -> list[BookOut]:
+    return [BookOut.of(book) for book in _storage(request).list_books()]
+
+
+@router.get("/{book_id}")
+def get_book(request: Request, book_id: int) -> BookOut:
+    return BookOut.of(_get_book(request, book_id))
+
+
+@router.get("/{book_id}/file")
+def get_book_file(request: Request, book_id: int) -> FileResponse:
+    book = _get_book(request, book_id)
+    return FileResponse(
+        book_dir(_books_dir(request), book.id) / PDF_FILENAME,
+        media_type="application/pdf",
+        filename=book.filename,
+        content_disposition_type="inline",
+    )
