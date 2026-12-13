@@ -1,0 +1,13 @@
+I want to build a web based pdf reader. General idea is to reading a book and have ai assisted chat to ask question about something from book.
+Features:
+1. AI chat at the right side (show/hide available)
+2. Must support multichat with create new and delete buttons. (tabs in chat window)
+3. when select text - show a pop up - add to chat. It will copy selected text and paste to chat. Should add deletable artifact to chat.
+4. also support open several pdf/books. (left sidebar with show/hide). with option to delete
+5. support screenshots. add button in chat and after click select a region and it should add artifact (deletable ) artifact to chat area.
+6. can add multiple artifacts(selected text, screenshots) into chat 
+
+Constrains:
+1. use python 
+2. I need to use my claude (or codex) subsription  for chat. NOT API TOKENS
+3. Overall I want really simple system. And run on my local machine (possible with docker)
