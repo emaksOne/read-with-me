@@ -1,7 +1,7 @@
 ---
 title: "Walking skeleton: one-command start, safe by default"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

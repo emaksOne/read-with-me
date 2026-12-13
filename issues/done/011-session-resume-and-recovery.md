@@ -1,7 +1,7 @@
 ---
 title: "Follow-ups that survive a lost session"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

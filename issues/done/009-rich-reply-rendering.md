@@ -1,7 +1,7 @@
 ---
 title: "Rich reply rendering"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

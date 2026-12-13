@@ -1,7 +1,7 @@
 ---
 title: "Ask a question and get a streamed reply (tracer bullet)"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

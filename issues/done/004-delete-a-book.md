@@ -1,7 +1,7 @@
 ---
 title: "Delete a book"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

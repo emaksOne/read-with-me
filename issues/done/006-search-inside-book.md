@@ -1,7 +1,7 @@
 ---
 title: "Search inside the book"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

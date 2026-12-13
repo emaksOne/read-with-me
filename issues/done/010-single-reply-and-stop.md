@@ -1,7 +1,7 @@
 ---
 title: "One reply at a time, with a Stop button"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

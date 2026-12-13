@@ -1,7 +1,7 @@
 ---
 title: "Clear errors"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

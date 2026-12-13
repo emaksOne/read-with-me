@@ -1,7 +1,7 @@
 ---
 title: "Read a book in the viewer"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

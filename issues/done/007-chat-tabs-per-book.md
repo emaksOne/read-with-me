@@ -1,7 +1,7 @@
 ---
 title: "Chat tabs per book"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

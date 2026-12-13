@@ -1,7 +1,7 @@
 ---
 title: "Screenshots become artifacts"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

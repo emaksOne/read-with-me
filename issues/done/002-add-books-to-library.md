@@ -1,7 +1,7 @@
 ---
 title: "Add books to the library"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

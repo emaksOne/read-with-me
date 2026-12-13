@@ -1,7 +1,7 @@
 ---
 title: "Text selection becomes an artifact"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

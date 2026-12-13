@@ -1,7 +1,7 @@
 ---
 title: "Layout and theme"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
