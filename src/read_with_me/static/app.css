@@ -849,3 +849,13 @@ body.resizing .viewer-container { pointer-events: none; }
   border-radius: 6px;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
+
+/* Dark pages: pdf.js's selection is a translucent tint over transparent text, which
+   leaves the cream canvas text showing through. Make the tint opaque (hiding the canvas
+   glyphs under it) and draw the text layer's own copy of the selected text in black. */
+:root[data-theme="dark"] .textLayer :is(span, br)::selection,
+:root[data-theme="dark"] .textLayer ::selection {
+  background: #9cc3f5;
+  color: #000;
+}
+:root[data-theme="dark"] .textLayer br::selection { background: transparent; }
