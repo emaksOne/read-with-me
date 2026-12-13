@@ -1,0 +1,9 @@
+# App data: books, chats, SQLite database
+/data/
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Read With Me</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside id="library" class="pane library" aria-label="Library">
+      <header class="pane-header">
+        <h2>Library</h2>
+      </header>
+      <div class="pane-body">
+        <p class="empty">No books yet.</p>
+      </div>
+    </aside>
+
+    <main id="viewer" class="pane viewer" aria-label="Viewer">
+      <div class="pane-body empty-state">
+        <p class="empty">Open a book from the library to start reading.</p>
+      </div>
+    </main>
+
+    <aside id="chat" class="pane chat" aria-label="Chat">
+      <header class="pane-header">
+        <h2>Chat</h2>
+      </header>
+      <div class="pane-body">
+        <p class="empty">Open a book to chat about it.</p>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>

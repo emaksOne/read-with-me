@@ -1,0 +1,74 @@
+:root {
+  --bg: #ffffff;
+  --bg-pane: #f6f6f7;
+  --fg: #1d1d1f;
+  --fg-muted: #6e6e73;
+  --border: #e2e2e5;
+  --library-width: 260px;
+  --chat-width: 380px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e;
+    --bg-pane: #232326;
+    --fg: #f2f2f4;
+    --fg-muted: #98989f;
+    --border: #38383c;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--library-width) minmax(0, 1fr) var(--chat-width);
+  height: 100vh;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.library, .chat { background: var(--bg-pane); }
+.library { border-right: 1px solid var(--border); }
+.chat { border-left: 1px solid var(--border); }
+
+.pane-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pane-header h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.pane-body {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+
+.empty-state {
+  display: grid;
+  place-items: center;
+}
+
+.empty { color: var(--fg-muted); margin: 0; }
