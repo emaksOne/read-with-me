@@ -24,10 +24,15 @@ async function request(url, options = {}) {
   return response.status === 204 ? null : response.json();
 }
 
-/** Wires the chat tabs to their DOM. Returns { open(bookId), close() }. */
+/**
+ * Wires the chat tabs to their DOM. onActiveChange(chatId | null) runs whenever a
+ * different chat (or none) becomes active. Returns { open(bookId), close(), refresh() }.
+ */
 export function createChats(elements) {
-  const { bar, tabList, newButton, errorBox, emptyNote, panel, modelSelect, deleteDialog, deleteDialogChat } =
-    elements;
+  const {
+    bar, tabList, newButton, errorBox, emptyNote, panel, modelSelect, deleteDialog,
+    deleteDialogChat, onActiveChange,
+  } = elements;
 
   const NO_BOOK = emptyNote.textContent;
   const NO_CHATS = "No chats yet. Click + to start one.";
@@ -38,6 +43,8 @@ export function createChats(elements) {
   let loaded = false;
   let chats = [];
   let activeId = null;
+  // The chat last reported to onActiveChange; undefined until the first report.
+  let reportedId;
   // Bumped on every open/close, so responses for a book no longer open are dropped.
   let generation = 0;
 
@@ -76,6 +83,11 @@ export function createChats(elements) {
     if (chat) {
       modelSelect.value = chat.model;
       panel.setAttribute("aria-labelledby", `chat-tab-${chat.id}`);
+    }
+    const shownId = chat?.id ?? null;
+    if (shownId !== reportedId) {
+      reportedId = shownId;
+      onActiveChange(shownId);
     }
   }
 
@@ -312,6 +324,28 @@ export function createChats(elements) {
     if (wasActive && neighbour) select(neighbour.id);
   }
 
+  /** Reloads the chats' titles, e.g. after the server auto-named one from its first message. */
+  async function refresh() {
+    const token = generation;
+    if (!loaded) return;
+    let fresh;
+    try {
+      fresh = await request(`/api/books/${bookId}/chats`);
+    } catch {
+      return; // a stale title is not worth interrupting the reader for
+    }
+    if (token !== generation) return;
+    for (const chat of fresh) {
+      const index = chats.findIndex((c) => c.id === chat.id);
+      if (index === -1 || chats[index].title === chat.title) continue;
+      chats[index] = chat;
+      const tab = [...tabList.children].find((t) => t.dataset.chatId === String(chat.id));
+      // A tab being renamed keeps its input; restoreLabel() rebuilds it when the rename ends.
+      if (tab?.querySelector(".chat-tab-label")) tab.replaceWith(renderTab(chat));
+    }
+    showActive();
+  }
+
   modelSelect.addEventListener("change", async () => {
     const chat = activeChat();
     if (!chat) return;
@@ -328,5 +362,5 @@ export function createChats(elements) {
   newButton.addEventListener("click", createChat);
 
   render();
-  return { open, close };
+  return { open, close, refresh };
 }

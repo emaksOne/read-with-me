@@ -5,7 +5,7 @@ import threading
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from read_with_me.config import Model
 
@@ -37,6 +37,18 @@ _MIGRATIONS: tuple[str, ...] = (
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     CREATE INDEX chats_book_id ON chats (book_id);
+    """,
+    """
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        content TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('complete', 'stopped', 'error')),
+        error_kind TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX messages_chat_id ON messages (chat_id);
     """,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
@@ -77,16 +89,54 @@ class Chat:
     book_id: int
     title: str
     model: Model
+    # The provider's conversation to resume, once the chat has had a reply.
+    session_id: str | None
     created_at: str
 
 
-_CHAT_COLUMNS = "id, book_id, title, model, created_at"
+_CHAT_COLUMNS = "id, book_id, title, model, session_id, created_at"
 
 
 def _row_to_chat(row: Any) -> Chat:
-    id_, book_id, title, model, created_at = row
+    id_, book_id, title, model, session_id, created_at = row
     return Chat(
-        id=id_, book_id=book_id, title=title, model=cast(Model, model), created_at=created_at
+        id=id_,
+        book_id=book_id,
+        title=title,
+        model=cast(Model, model),
+        session_id=session_id,
+        created_at=created_at,
+    )
+
+
+Role = Literal["user", "assistant"]
+MessageStatus = Literal["complete", "stopped", "error"]
+
+
+@dataclass(frozen=True)
+class Message:
+    id: int
+    chat_id: int
+    role: Role
+    content: str
+    status: MessageStatus
+    error_kind: str | None
+    created_at: str
+
+
+_MESSAGE_COLUMNS = "id, chat_id, role, content, status, error_kind, created_at"
+
+
+def _row_to_message(row: Any) -> Message:
+    id_, chat_id, role, content, status, error_kind, created_at = row
+    return Message(
+        id=id_,
+        chat_id=chat_id,
+        role=cast(Role, role),
+        content=content,
+        status=cast(MessageStatus, status),
+        error_kind=error_kind,
+        created_at=created_at,
     )
 
 
@@ -255,6 +305,77 @@ class Storage:
             )
             cursor = self._conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
         return cursor.rowcount > 0
+
+    def set_chat_session(self, chat_id: int, session_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE chats SET session_id = ? WHERE id = ?", (session_id, chat_id)
+            )
+
+    def add_user_message(
+        self, chat_id: int, content: str, *, rename: tuple[str, str] | None = None
+    ) -> Message | None:
+        """Adds the reader's message. Returns it, or None if there is no such chat.
+
+        rename=(old, new): if this is the chat's first user message and the chat is
+        still titled old, it is retitled new.
+        """
+        with self._lock, self._conn:
+            if self._select_chat(chat_id) is None:
+                return None
+            if rename is not None:
+                old, new = rename
+                self._conn.execute(
+                    "UPDATE chats SET title = ? WHERE id = ? AND title = ? AND NOT EXISTS "
+                    "(SELECT 1 FROM messages WHERE chat_id = ? AND role = 'user')",
+                    (new, chat_id, old, chat_id),
+                )
+            message = self._insert_message(chat_id, "user", content, "complete", None)
+        return message
+
+    def add_assistant_message(
+        self,
+        chat_id: int,
+        content: str,
+        *,
+        status: MessageStatus,
+        error_kind: str | None = None,
+    ) -> Message | None:
+        """Adds a reply. Returns it, or None if the chat was deleted meanwhile."""
+        with self._lock, self._conn:
+            if self._select_chat(chat_id) is None:
+                return None
+            message = self._insert_message(chat_id, "assistant", content, status, error_kind)
+        return message
+
+    def _insert_message(
+        self,
+        chat_id: int,
+        role: Role,
+        content: str,
+        status: MessageStatus,
+        error_kind: str | None,
+    ) -> Message:
+        cursor = self._conn.execute(
+            "INSERT INTO messages (chat_id, role, content, status, error_kind) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (chat_id, role, content, status, error_kind),
+        )
+        row = self._conn.execute(
+            f"SELECT {_MESSAGE_COLUMNS} FROM messages WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+        return _row_to_message(row)
+
+    def list_messages(self, chat_id: int) -> list[Message] | None:
+        """The chat's messages, oldest first, or None if there is no such chat."""
+        with self._lock:
+            if self._select_chat(chat_id) is None:
+                return None
+            rows = self._conn.execute(
+                f"SELECT {_MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? ORDER BY id",
+                (chat_id,),
+            ).fetchall()
+        return [_row_to_message(row) for row in rows]
 
     def close(self) -> None:
         self._conn.close()

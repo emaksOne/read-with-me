@@ -61,7 +61,11 @@ function createPageSaver() {
   };
 }
 
-/** Wires the viewer to its DOM. Returns { open(bookId), close() }. */
+/**
+ * Wires the viewer to its DOM. Returns { open(bookId), close(), pageContext() }:
+ * pageContext() resolves to { page, text } for the page the reader is on, or null
+ * while no book is open.
+ */
 export function createViewer(elements) {
   const {
     container, toolbar, title, emptyNote, errorBox,
@@ -219,5 +223,20 @@ export function createViewer(elements) {
     }
   }
 
-  return { open, close };
+  async function pageContext() {
+    const pdfDocument = pdfViewer.pdfDocument;
+    if (!pdfDocument) return null;
+    const page = readerOwnsPage ? pdfViewer.currentPageNumber : pageToRestore;
+    let text = "";
+    try {
+      const content = await (await pdfDocument.getPage(page)).getTextContent();
+      text = content.items.map((item) => (item.str ?? "") + (item.hasEOL ? "\n" : "")).join("");
+    } catch (error) {
+      // The question still goes out, just without the page's text.
+      console.error(error);
+    }
+    return { page, text };
+  }
+
+  return { open, close, pageContext };
 }

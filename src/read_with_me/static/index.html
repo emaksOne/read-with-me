@@ -74,7 +74,7 @@
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5"/></svg>
         </button>
       </div>
-      <div class="pane-body">
+      <div class="pane-body chat-body">
         <p id="chat-error" class="error" role="alert" hidden></p>
         <p id="chat-empty" class="empty">Open a book to chat about it.</p>
         <section id="chat-panel" class="chat-panel" role="tabpanel" hidden>
@@ -86,7 +86,20 @@
               <option value="haiku">Haiku</option>
             </select>
           </label>
-          <p class="empty">No messages yet.</p>
+          <div id="chat-scroller" class="messages-scroller">
+            <p id="chat-no-messages" class="empty">No messages yet. Ask anything about this book.</p>
+            <ol id="chat-messages" class="messages" aria-label="Messages"></ol>
+          </div>
+          <p id="composer-error" class="error" role="alert" hidden></p>
+          <form id="composer" class="composer">
+            <textarea id="composer-input" class="composer-input" rows="3"
+                      aria-label="Message" placeholder="Ask about this book…"
+                      aria-describedby="composer-hint"></textarea>
+            <div class="composer-actions">
+              <span id="composer-hint" class="composer-hint">Enter to send, Shift+Enter for a new line</span>
+              <button id="composer-send" class="button primary" type="submit">Send</button>
+            </div>
+          </form>
         </section>
       </div>
     </aside>

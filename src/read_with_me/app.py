@@ -8,20 +8,29 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from read_with_me.books_api import router as books_router
+from read_with_me.chat_service import ChatService
 from read_with_me.chats_api import router as chats_router
+from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
+from read_with_me.provider import ChatProvider
 from read_with_me.storage import Storage
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app(config: Config) -> FastAPI:
+def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
+    """The app; provider defaults to Claude through the reader's subscription."""
+    chat_provider = provider if provider is not None else ClaudeProvider()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         storage = Storage(config.data_dir)
         app.state.storage = storage
         app.state.books_dir = config.data_dir / "books"
         app.state.default_model = config.default_model
+        app.state.chat_service = ChatService(
+            storage, chat_provider, app.state.books_dir, web_search=config.web_search
+        )
         try:
             yield
         finally:

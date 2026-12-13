@@ -3,6 +3,7 @@
 import { errorMessage } from "./api.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
+import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
 import { createViewer } from "./viewer.js";
 
@@ -43,6 +44,17 @@ const viewer = createViewer({
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
 });
+const conversation = createConversation({
+  scroller: document.getElementById("chat-scroller"),
+  list: document.getElementById("chat-messages"),
+  noMessages: document.getElementById("chat-no-messages"),
+  errorBox: document.getElementById("composer-error"),
+  form: document.getElementById("composer"),
+  input: document.getElementById("composer-input"),
+  sendButton: document.getElementById("composer-send"),
+  getPageContext: () => viewer.pageContext(),
+  onSent: () => chats.refresh(),
+});
 const chats = createChats({
   bar: document.getElementById("chat-tab-bar"),
   tabList: document.getElementById("chat-tabs"),
@@ -53,6 +65,7 @@ const chats = createChats({
   modelSelect: document.getElementById("chat-model"),
   deleteDialog: document.getElementById("chat-delete-dialog"),
   deleteDialogChat: document.getElementById("chat-delete-dialog-chat"),
+  onActiveChange: (chatId) => conversation.show(chatId),
 });
 let openBookId = null;
 

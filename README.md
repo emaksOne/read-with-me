@@ -28,6 +28,7 @@ If `ANTHROPIC_API_KEY` is set, the app refuses to start unless `READ_WITH_ME_ALL
 ## Develop
 
 ```sh
-uv run pytest     # tests
-uv run mypy       # type check
+uv run pytest          # tests (Claude is replaced by a fake)
+uv run mypy            # type check
+uv run pytest --live   # also the live smoke test: calls the real Claude, uses subscription quota
 ```

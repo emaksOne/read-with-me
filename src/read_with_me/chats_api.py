@@ -1,17 +1,23 @@
 """HTTP routes for chats: each chat belongs to one book."""
 
-from typing import Annotated
+import json
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, StringConstraints, field_validator
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from read_with_me.chat_service import NEW_CHAT_TITLE, ChatNotFoundError, ChatService
 from read_with_me.config import Model
-from read_with_me.storage import Chat, Storage
+from read_with_me.provider import Done, ProviderError, ProviderEvent, SessionStarted, TextDelta
+from read_with_me.storage import Chat, Message, MessageStatus, PageOutOfRangeError, Role, Storage
 
 router = APIRouter(prefix="/api")
 
-NEW_CHAT_TITLE = "New chat"
 MAX_TITLE_LENGTH = 200
+MAX_MESSAGE_LENGTH = 50_000
+MAX_PAGE_TEXT_LENGTH = 200_000
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TITLE_LENGTH)]
 
@@ -73,11 +79,87 @@ class ChatPatch(BaseModel):
 def update_chat(request: Request, chat_id: int, patch: ChatPatch) -> ChatOut:
     chat = _storage(request).update_chat(chat_id, title=patch.title, model=patch.model)
     if chat is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat not found.")
+        raise _chat_not_found()
     return ChatOut.of(chat)
 
 
 @router.delete("/chats/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_chat(request: Request, chat_id: int) -> None:
     if not _storage(request).delete_chat(chat_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat not found.")
+        raise _chat_not_found()
+
+
+def _chat_not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Chat not found.")
+
+
+class MessageOut(BaseModel):
+    id: int
+    chat_id: int
+    role: Role
+    content: str
+    status: MessageStatus
+    error_kind: str | None
+    created_at: str
+
+    @classmethod
+    def of(cls, message: Message) -> "MessageOut":
+        return cls.model_validate(message, from_attributes=True)
+
+
+@router.get("/chats/{chat_id}/messages")
+def list_messages(request: Request, chat_id: int) -> list[MessageOut]:
+    messages = _storage(request).list_messages(chat_id)
+    if messages is None:
+        raise _chat_not_found()
+    return [MessageOut.of(message) for message in messages]
+
+
+class MessageIn(BaseModel):
+    content: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_MESSAGE_LENGTH)
+    ]
+    current_page: Annotated[int, Field(ge=1)]
+    # From pdf.js in the browser, so it matches exactly what the reader sees.
+    current_page_text: Annotated[str, Field(max_length=MAX_PAGE_TEXT_LENGTH)] = ""
+
+
+def _sse(event: ProviderEvent) -> str:
+    name: str
+    data: dict[str, Any]
+    match event:
+        case TextDelta(text):
+            name, data = "text", {"text": text}
+        case SessionStarted(session_id):
+            name, data = "session", {"session_id": session_id}
+        case Done():
+            name, data = "done", {}
+        case ProviderError(kind, message, reset_at):
+            name, data = "error", {"kind": kind, "message": message, "reset_at": reset_at}
+    return f"event: {name}\ndata: {json.dumps(data)}\n\n"
+
+
+@router.post("/chats/{chat_id}/messages")
+async def send_message(request: Request, chat_id: int, message: MessageIn) -> StreamingResponse:
+    """Sends the reader's message; the reply streams back as Server-Sent Events:
+    text, session, then done or error."""
+    service: ChatService = request.app.state.chat_service
+    try:
+        events = service.send(
+            chat_id,
+            message.content,
+            current_page=message.current_page,
+            current_page_text=message.current_page_text,
+        )
+    except ChatNotFoundError:
+        raise _chat_not_found() from None
+    except PageOutOfRangeError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+
+    async def body() -> AsyncIterator[str]:
+        async for event in events:
+            yield _sse(event)
+
+    return StreamingResponse(
+        body(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )

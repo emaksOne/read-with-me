@@ -386,11 +386,93 @@ body.resizing .viewer-container { pointer-events: none; }
 @media (hover: none) { .chat-tab-delete { opacity: 1; } }
 .chat-tab-delete:hover { color: var(--error); background: var(--bg-pane); }
 
+/* The chat body doesn't scroll as a whole: only the messages do, above the composer. */
+.chat-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .chat-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
 }
+
+.messages-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message {
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.message-user {
+  align-self: flex-end;
+  max-width: 85%;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}
+.message-assistant {
+  align-self: stretch;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.message-assistant.streaming:empty::after { content: "…"; color: var(--fg-muted); }
+.message-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  white-space: normal;
+}
+.message-note.error { color: var(--error); margin-bottom: 0; }
+.message-note.stopped { color: var(--fg-muted); }
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.composer-input {
+  width: 100%;
+  resize: vertical;
+  min-height: 60px;
+  max-height: 40vh;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+.composer-input:focus { outline: none; border-color: var(--accent); }
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.composer-hint { color: var(--fg-muted); font-size: 12px; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.button.primary:hover:not(:disabled) { border-color: var(--fg); }
 
 .model-picker {
   display: flex;
