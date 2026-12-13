@@ -16,7 +16,8 @@ const PANES = {
 };
 
 const platform = navigator.userAgentData?.platform ?? navigator.platform;
-const isMac = /mac|iphone|ipad/i.test(platform);
+/** Whether shortcuts use Cmd (macOS) rather than Ctrl. */
+export const isMac = /mac|iphone|ipad/i.test(platform);
 
 /** The widest the pane may be right now: its own max, or its share of the window. */
 const maxWidth = (spec) => Math.max(spec.min, Math.min(spec.max, Math.floor(window.innerWidth * spec.maxShare)));

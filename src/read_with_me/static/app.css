@@ -295,6 +295,44 @@ body.resizing .viewer-container { pointer-events: none; }
   background: var(--bg-pane);
 }
 
+/* Find in book: floats over the top right of the pages, like a browser's. */
+.find-bar {
+  position: absolute;
+  top: 8px;
+  right: 20px; /* clear of the scrollbar */
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+}
+.find-bar[hidden] { display: none; }
+.find-input {
+  width: 14em;
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.find-input.not-found { border-color: var(--error); }
+.find-count {
+  min-width: 5.5em;
+  padding: 0 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.find-bar .icon-button:disabled { opacity: 0.4; cursor: default; background: none; }
+
 /* "Add to chat", next to a text selection in the page. */
 .selection-popup {
   position: absolute;

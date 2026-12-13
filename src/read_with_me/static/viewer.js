@@ -1,10 +1,14 @@
 // The center PDF viewer: one book at a time, continuous vertical scroll, zoom,
-// go-to-page and a selectable text layer, built on pdf.js's PDFViewer component.
+// go-to-page, find and a selectable text layer, built on pdf.js's PDFViewer component.
 
 // pdf.min.mjs must evaluate first: it defines globalThis.pdfjsLib, which
 // pdf_viewer.mjs reads at load time. Sibling imports evaluate in source order.
 import "./vendor/pdfjs/pdf.min.mjs";
-import { EventBus, LinkTarget, PDFLinkService, PDFViewer } from "./vendor/pdfjs/pdf_viewer.mjs";
+import {
+  EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer,
+} from "./vendor/pdfjs/pdf_viewer.mjs";
+import { createFindBar } from "./find.js";
+import { isMac } from "./layout.js";
 
 const { getDocument, GlobalWorkerOptions } = globalThis.pdfjsLib;
 
@@ -353,12 +357,15 @@ export function createViewer(elements) {
 
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
-  const pdfViewer = new PDFViewer({ container, eventBus, linkService });
+  const findController = new PDFFindController({ eventBus, linkService });
+  const pdfViewer = new PDFViewer({ container, eventBus, linkService, findController });
   linkService.setViewer(pdfViewer);
 
   const saver = createPageSaver();
+  const stage = container.parentElement;
+  const findBar = createFindBar(stage, eventBus);
   const selectionPopup = createSelectionPopup(container, onAddSelection);
-  const regionCapture = createRegionCapture(container.parentElement, container, (message) =>
+  const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
   );
   let openBookId = null;
@@ -422,6 +429,26 @@ export function createViewer(elements) {
     if (event.key === "Enter") goToTypedPage();
   });
 
+  // Cmd+F on macOS, Ctrl+F elsewhere, opens the find bar instead of the browser's while
+  // a book is open (or loading) and the reader is in the viewer or nowhere in
+  // particular; Escape there closes it. event.code, as in layout.js, keeps the key
+  // the same whatever the keyboard layout.
+  const viewerPane = container.closest(".viewer");
+  const inViewer = (target) =>
+    target === document.body || target === document.documentElement || viewerPane.contains(target);
+  document.addEventListener("keydown", (event) => {
+    if (!inViewer(event.target)) return;
+    const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const findKey = modifier && !event.altKey && !event.shiftKey && event.code === "KeyF";
+    if (findKey && openBookId !== null && !container.hidden) {
+      event.preventDefault();
+      selectionPopup.hide();
+      findBar.open();
+    } else if (event.key === "Escape" && findBar.isOpen) {
+      findBar.close();
+    }
+  });
+
   // Closing the tab or the app must not lose the last page.
   window.addEventListener("pagehide", () => saver.flush({ keepalive: true }));
 
@@ -438,6 +465,7 @@ export function createViewer(elements) {
   function unload() {
     readerOwnsPage = false;
     selectionPopup.hide();
+    findBar.reset();
     regionCapture.cancel();
     loadingTask?.destroy();
     loadingTask = null;
