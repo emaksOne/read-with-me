@@ -2,12 +2,14 @@
 
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from read_with_me import screenshots
 from read_with_me.artifacts_api import ArtifactOut
 from read_with_me.chat_service import (
     NEW_CHAT_TITLE,
@@ -101,7 +103,8 @@ def update_chat(request: Request, chat_id: int, patch: ChatPatch) -> ChatOut:
 
 @router.delete("/chats/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_chat(request: Request, chat_id: int) -> None:
-    if not _storage(request).delete_chat(chat_id):
+    books_dir: Path = request.app.state.books_dir
+    if not screenshots.delete_chat(_storage(request), books_dir, chat_id):
         raise _chat_not_found()
 
 

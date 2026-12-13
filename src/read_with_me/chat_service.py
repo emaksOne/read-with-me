@@ -29,7 +29,8 @@ from read_with_me.provider import (
     SessionStarted,
     TextDelta,
 )
-from read_with_me.storage import Chat, MessageStatus, Storage, check_page
+from read_with_me.screenshots import read_images
+from read_with_me.storage import Artifact, Chat, MessageStatus, Storage, check_page
 
 NEW_CHAT_TITLE = "New chat"
 AUTO_TITLE_LENGTH = 40
@@ -78,6 +79,12 @@ def auto_title(content: str) -> str:
     return cut.rstrip() + "…"
 
 
+def _artifact_title(artifact: Artifact) -> str:
+    if artifact.kind == "screenshot":
+        return f"Screenshot of p. {artifact.page_number}"
+    return auto_title(artifact.text or "") or NEW_CHAT_TITLE
+
+
 class ChatService:
     def __init__(
         self, storage: Storage, provider: ChatProvider, books_dir: Path, *, web_search: bool
@@ -105,19 +112,24 @@ class ChatService:
             raise ChatNotFoundError(chat_id)
         check_page(book, current_page)
         # A message of artifacts alone names the chat after the first of them.
-        title_source = content
-        if not title_source:
+        title = auto_title(content)
+        if not title:
             pending = self._storage.list_artifacts(chat_id, pending_only=True) or []
-            title_source = next((a.text for a in pending if a.text), "")
+            title = _artifact_title(pending[0]) if pending else NEW_CHAT_TITLE
         user_message = self._storage.add_user_message(
-            chat_id, content, rename=(NEW_CHAT_TITLE, auto_title(title_source))
+            chat_id, content, rename=(NEW_CHAT_TITLE, title)
         )
         if user_message is None:
             raise ChatNotFoundError(chat_id)
+        images = read_images(self._books_dir, book.id, user_message.artifacts)
         request = ChatRequest(
             system_prompt=prompt.system_prompt(book.title),
             user_content=prompt.user_content(
-                current_page, current_page_text, content, artifacts=user_message.artifacts
+                current_page,
+                current_page_text,
+                content,
+                artifacts=user_message.artifacts,
+                images=images,
             ),
             model=chat.model,
             working_directory=book_dir(self._books_dir, book.id).resolve(),
@@ -136,6 +148,7 @@ class ChatService:
                     current_page_text,
                     content,
                     artifacts=user_message.artifacts,
+                    images=images,
                     earlier_messages=earlier,
                 ),
             )

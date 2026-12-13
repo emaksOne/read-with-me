@@ -58,6 +58,7 @@ const conversation = createConversation({
   getPageContext: () => viewer.pageContext(),
   onSent: () => chats.refresh(),
   onJumpToPage: (page) => viewer.goToPage(page),
+  imageDialog: document.getElementById("image-dialog"),
 });
 const chats = createChats({
   bar: document.getElementById("chat-tab-bar"),
@@ -73,12 +74,32 @@ const chats = createChats({
 });
 let openBookId = null;
 
-/** Adds a passage from the book to the active chat (made first if the book has none). */
-async function addToChat(passage) {
+/**
+ * Adds a passage or a screenshot from the book to the active chat (made first if the
+ * book has none).
+ */
+async function addToChat(artifact) {
   layout.show("chat");
   const chatId = await chats.ensureChat();
-  if (chatId !== null) await conversation.addArtifact(chatId, passage);
+  if (chatId !== null) await conversation.addArtifact(chatId, artifact);
 }
+
+// The screenshot button enters screenshot mode, or leaves it if it is on.
+const screenshotButton = document.getElementById("screenshot");
+screenshotButton.addEventListener("click", async () => {
+  if (viewer.capturing) {
+    viewer.cancelCapture();
+    return;
+  }
+  screenshotButton.setAttribute("aria-pressed", "true");
+  let shot;
+  try {
+    shot = await viewer.captureRegion();
+  } finally {
+    screenshotButton.setAttribute("aria-pressed", "false");
+  }
+  if (shot) await addToChat(shot);
+});
 
 const NO_TEXT_NOTICE =
   "No text layer (scanned PDF): text selection and AI book search won't work.";
@@ -99,6 +120,7 @@ function markOpenBook() {
 
 function openBook(bookId) {
   openBookId = bookId;
+  screenshotButton.disabled = false;
   markOpenBook();
   viewer.open(bookId);
   chats.open(bookId);
@@ -127,6 +149,7 @@ async function deleteBook(book) {
   }
   if (openBookId === book.id) {
     openBookId = null;
+    screenshotButton.disabled = true;
     viewer.close();
     chats.close();
   }

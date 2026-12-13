@@ -2,8 +2,8 @@
 // question and streams the reply in as Server-Sent Events. Only one reply is in
 // progress across the whole app: every tab polls GET /api/status, so Send stays
 // disabled everywhere (also after a reload) and the replying chat offers Stop.
-// Passages the reader adds from the book wait as chips in the composer (kept on the
-// server, per chat) until the next message takes them along.
+// Passages and screenshots the reader adds from the book wait as chips in the composer
+// (kept on the server, per chat) until the next message takes them along.
 
 import { errorMessage } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
@@ -61,6 +61,21 @@ async function* readEvents(response) {
   }
 }
 
+const imageUrl = (artifact) => `/api/artifacts/${artifact.id}/image`;
+const isScreenshot = (artifact) => artifact.kind === "screenshot";
+const describeArtifact = (artifact) =>
+  `${isScreenshot(artifact) ? "screenshot" : "passage"} from page ${artifact.page}`;
+
+/** A screenshot's thumbnail image. */
+function thumbnail(artifact, className) {
+  const image = document.createElement("img");
+  image.className = className;
+  image.src = imageUrl(artifact);
+  image.alt = `Screenshot from page ${artifact.page}`;
+  image.loading = "lazy";
+  return image;
+}
+
 /** A passage cut short for a chip, on one line. */
 function chipText(text) {
   const line = text.split(/\s+/).join(" ");
@@ -71,8 +86,9 @@ function chipText(text) {
  * Wires the conversation to its DOM. getPageContext() resolves to { page, text } for
  * the page the reader is on; onSent(chatId) runs once the server accepted a message
  * (it may have renamed the chat), also when the message was sent from another tab;
- * onJumpToPage(page) runs when the reader clicks a sent passage's page number.
- * Returns { show(chatId | null), addArtifact(chatId, { text, page }) }.
+ * onJumpToPage(page) runs when the reader clicks a sent artifact's page number.
+ * imageDialog shows a sent screenshot larger. Returns { show(chatId | null),
+ * addArtifact(chatId, { text, page } | { image: Blob, page }) }.
  */
 export function createConversation(elements) {
   const {
@@ -88,7 +104,10 @@ export function createConversation(elements) {
     getPageContext,
     onSent,
     onJumpToPage,
+    imageDialog,
   } = elements;
+  const dialogImage = imageDialog.querySelector("img");
+  const dialogCaption = imageDialog.querySelector(".image-dialog-caption");
 
   let chatId = null;
   // Bumped by show(), so a history that arrives for a chat no longer shown is dropped.
@@ -130,16 +149,45 @@ export function createConversation(elements) {
     scroller.scrollTop = scroller.scrollHeight;
   }
 
-  /** A sent passage: a quote block whose page number jumps the viewer there. */
-  function quoteBlock(artifact) {
-    const quote = document.createElement("blockquote");
-    quote.className = "message-quote";
+  /** A sent artifact's page number: clicking it jumps the viewer there. */
+  function pageLink(artifact) {
     const page = document.createElement("button");
     page.type = "button";
     page.className = "quote-page";
     page.textContent = `p. ${artifact.page}`;
     page.title = `Go to page ${artifact.page}`;
     page.addEventListener("click", () => onJumpToPage(artifact.page));
+    return page;
+  }
+
+  function enlarge(artifact) {
+    dialogImage.src = imageUrl(artifact);
+    dialogImage.alt = `Screenshot from page ${artifact.page}`;
+    dialogCaption.textContent = `Page ${artifact.page}`;
+    imageDialog.showModal();
+  }
+
+  /** A sent screenshot: a thumbnail that opens larger, and its page number. */
+  function screenshotBlock(artifact) {
+    const figure = document.createElement("figure");
+    figure.className = "message-shot";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "shot-open";
+    open.title = "View larger";
+    open.append(thumbnail(artifact, "shot-thumb"));
+    open.addEventListener("click", () => enlarge(artifact));
+    const caption = document.createElement("figcaption");
+    caption.append(pageLink(artifact));
+    figure.append(open, caption);
+    return figure;
+  }
+
+  /** A sent passage: a quote block whose page number jumps the viewer there. */
+  function quoteBlock(artifact) {
+    const quote = document.createElement("blockquote");
+    quote.className = "message-quote";
+    const page = pageLink(artifact);
     const text = document.createElement("div");
     text.className = "quote-text";
     text.textContent = artifact.text ?? "";
@@ -147,12 +195,15 @@ export function createConversation(elements) {
     return quote;
   }
 
-  // A user's message is shown as typed, after its passages; an assistant reply is
+  const artifactBlock = (artifact) =>
+    isScreenshot(artifact) ? screenshotBlock(artifact) : quoteBlock(artifact);
+
+  // A user's message is shown as typed, after its artifacts; an assistant reply is
   // rendered from Markdown.
   function bubble(role, text, artifacts = []) {
     const item = document.createElement("li");
     item.className = `message message-${role}`;
-    item.append(...artifacts.map(quoteBlock));
+    item.append(...artifacts.map(artifactBlock));
     const body = document.createElement("div");
     if (role === "assistant") {
       body.className = "message-text markdown";
@@ -160,7 +211,7 @@ export function createConversation(elements) {
     } else {
       body.className = "message-text";
       body.textContent = text;
-      body.hidden = !text; // a message of passages alone
+      body.hidden = !text; // a message of artifacts alone
     }
     item.append(body);
     return item;
@@ -171,21 +222,27 @@ export function createConversation(elements) {
       ...pending.map((artifact) => {
         const chip = document.createElement("li");
         chip.className = "artifact-chip";
-        chip.title = artifact.text;
         const page = document.createElement("span");
         page.className = "artifact-page";
         page.textContent = `p. ${artifact.page}`;
-        const text = document.createElement("span");
-        text.className = "artifact-text";
-        text.textContent = chipText(artifact.text);
+        let content;
+        if (isScreenshot(artifact)) {
+          chip.classList.add("screenshot");
+          content = thumbnail(artifact, "artifact-thumb");
+        } else {
+          chip.title = artifact.text;
+          content = document.createElement("span");
+          content.className = "artifact-text";
+          content.textContent = chipText(artifact.text);
+        }
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "artifact-remove";
         remove.textContent = "✕";
         remove.title = "Remove";
-        remove.setAttribute("aria-label", `Remove the passage from page ${artifact.page}`);
+        remove.setAttribute("aria-label", `Remove the ${describeArtifact(artifact)}`);
         remove.addEventListener("click", () => removeArtifact(artifact));
-        chip.append(page, text, remove);
+        chip.append(content, page, remove);
         return chip;
       }),
     );
@@ -199,13 +256,13 @@ export function createConversation(elements) {
     try {
       response = await fetch(`/api/artifacts/${artifact.id}`, { method: "DELETE" });
     } catch (error) {
-      if (chatId === id) showError(`Could not remove the passage: ${describe(error)}`);
+      if (chatId === id) showError(`Could not remove the ${describeArtifact(artifact)}: ${describe(error)}`);
       return;
     }
     // 404: already gone, which is what the reader wanted.
     if (!response.ok && response.status !== 404) {
       const message = await errorMessage(response);
-      if (chatId === id) showError(`Could not remove the passage: ${message}`);
+      if (chatId === id) showError(`Could not remove the ${describeArtifact(artifact)}: ${message}`);
       // 409: it was just sent, so it is no longer pending either.
       if (response.status !== 409) return;
     }
@@ -215,25 +272,36 @@ export function createConversation(elements) {
   }
 
   /**
-   * Adds a passage from the book to the chat's pending artifacts, then focuses the
-   * input. The chat should be the shown one (or about to be: show() was called).
+   * Adds a passage ({ text, page }) or a screenshot ({ image: PNG Blob, page }) from
+   * the book to the chat's pending artifacts, then focuses the input. The chat should
+   * be the shown one (or about to be: show() was called).
    */
-  async function addArtifact(id, { text, page }) {
+  async function addArtifact(id, { text, image, page }) {
     // A show() in flight would otherwise replace the chips with a list fetched too early.
     await loading;
     await sending;
     showError("");
     let artifact;
-    try {
-      const response = await fetch(`/api/chats/${id}/artifacts`, {
+    let request;
+    if (image) {
+      const form = new FormData();
+      form.append("image", image, "screenshot.png");
+      form.append("page", String(page));
+      request = { method: "POST", body: form };
+    } else {
+      request = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, page }),
-      });
+      };
+    }
+    try {
+      const response = await fetch(`/api/chats/${id}/artifacts`, request);
       if (!response.ok) throw new Error(await errorMessage(response));
       artifact = await response.json();
     } catch (error) {
-      if (chatId === id) showError(`Could not add the passage: ${describe(error)}`);
+      const what = image ? "screenshot" : "passage";
+      if (chatId === id) showError(`Could not add the ${what}: ${describe(error)}`);
       return;
     }
     if (chatId !== id) return;

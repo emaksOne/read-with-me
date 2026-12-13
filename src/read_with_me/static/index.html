@@ -70,6 +70,11 @@
            aria-label="Resize chat" aria-controls="chat" tabindex="0"></div>
       <header class="pane-header">
         <h2>Chat</h2>
+        <button id="screenshot" class="button screenshot-button" type="button" aria-pressed="false" disabled
+                title="Drag over the page to capture a region for the chat">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 5V2.5a1 1 0 0 1 1-1H5M11 1.5h2.5a1 1 0 0 1 1 1V5M14.5 11v2.5a1 1 0 0 1-1 1H11M5 14.5H2.5a1 1 0 0 1-1-1V11" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+          Screenshot
+        </button>
       </header>
       <div id="chat-tab-bar" class="chat-tab-bar" hidden>
         <div id="chat-tabs" class="chat-tabs" role="tablist" aria-label="Chats"></div>
@@ -95,7 +100,7 @@
           </div>
           <p id="composer-error" class="error" role="alert" hidden></p>
           <form id="composer" class="composer">
-            <ul id="composer-artifacts" class="artifact-chips" aria-label="Passages to send" hidden></ul>
+            <ul id="composer-artifacts" class="artifact-chips" aria-label="Passages and screenshots to send" hidden></ul>
             <textarea id="composer-input" class="composer-input" rows="3"
                       aria-label="Message" placeholder="Ask about this book…"
                       aria-describedby="composer-hint"></textarea>
@@ -128,6 +133,15 @@
       <div class="dialog-actions">
         <button class="button" type="submit" value="cancel" autofocus>Cancel</button>
         <button class="button danger" type="submit" value="delete">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="image-dialog" class="dialog image-dialog" aria-label="Screenshot">
+    <form method="dialog">
+      <img id="image-dialog-image" class="image-dialog-image" alt="">
+      <div class="dialog-actions">
+        <span id="image-dialog-caption" class="image-dialog-caption"></span>
+        <button class="button" type="submit" autofocus>Close</button>
       </div>
     </form>
   </dialog>

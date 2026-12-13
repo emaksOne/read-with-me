@@ -153,25 +153,37 @@ class Artifact:
     chat_id: int
     message_id: int | None
     kind: ArtifactKind
+    # A text artifact's passage.
     text: str | None
+    # A screenshot artifact's image file, in its book's screenshots folder.
+    image_filename: str | None
     page_number: int
     created_at: str
 
 
-_ARTIFACT_COLUMNS = "id, chat_id, message_id, kind, text, page_number, created_at"
+_ARTIFACT_COLUMNS = "id, chat_id, message_id, kind, text, image_filename, page_number, created_at"
 
 
 def _row_to_artifact(row: Any) -> Artifact:
-    id_, chat_id, message_id, kind, text, page_number, created_at = row
+    id_, chat_id, message_id, kind, text, image_filename, page_number, created_at = row
     return Artifact(
         id=id_,
         chat_id=chat_id,
         message_id=message_id,
         kind=cast(ArtifactKind, kind),
         text=text,
+        image_filename=image_filename,
         page_number=page_number,
         created_at=created_at,
     )
+
+
+@dataclass(frozen=True)
+class ArtifactImage:
+    """Where a screenshot artifact's image file is: its book and file name."""
+
+    book_id: int
+    filename: str
 
 
 Role = Literal["user", "assistant"]
@@ -465,6 +477,27 @@ class Storage:
     def add_text_artifact(self, chat_id: int, text: str, page_number: int) -> Artifact | None:
         """Adds a pending text artifact to the chat. Returns it, or None if there is no
         such chat. Raises PageOutOfRangeError if the chat's book has no such page."""
+        return self._add_artifact(chat_id, "text", page_number, text=text)
+
+    def add_screenshot_artifact(
+        self, chat_id: int, image_filename: str, page_number: int
+    ) -> Artifact | None:
+        """Adds a pending screenshot artifact whose image is already saved. Returns it,
+        or None if there is no such chat. Raises PageOutOfRangeError if the chat's book
+        has no such page."""
+        return self._add_artifact(
+            chat_id, "screenshot", page_number, image_filename=image_filename
+        )
+
+    def _add_artifact(
+        self,
+        chat_id: int,
+        kind: ArtifactKind,
+        page_number: int,
+        *,
+        text: str | None = None,
+        image_filename: str | None = None,
+    ) -> Artifact | None:
         with self._lock, self._conn:
             chat = self._select_chat(chat_id)
             if chat is None:
@@ -473,8 +506,9 @@ class Storage:
             assert book is not None
             check_page(book, page_number)
             cursor = self._conn.execute(
-                "INSERT INTO artifacts (chat_id, kind, text, page_number) VALUES (?, 'text', ?, ?)",
-                (chat_id, text, page_number),
+                "INSERT INTO artifacts (chat_id, kind, text, image_filename, page_number) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (chat_id, kind, text, image_filename, page_number),
             )
             row = self._conn.execute(
                 f"SELECT {_ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?", (cursor.lastrowid,)
@@ -496,6 +530,29 @@ class Storage:
             (chat_id,),
         ).fetchall()
         return [_row_to_artifact(row) for row in rows]
+
+    def get_artifact_image(self, artifact_id: int) -> ArtifactImage | None:
+        """Where the screenshot artifact's image is, or None if there is no such
+        screenshot artifact."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT chats.book_id, artifacts.image_filename FROM artifacts "
+                "JOIN chats ON chats.id = artifacts.chat_id "
+                "WHERE artifacts.id = ? AND artifacts.image_filename IS NOT NULL",
+                (artifact_id,),
+            ).fetchone()
+        return None if row is None else ArtifactImage(book_id=row[0], filename=row[1])
+
+    def list_chat_images(self, chat_id: int) -> list[ArtifactImage]:
+        """Where the images of all the chat's screenshot artifacts are."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT chats.book_id, artifacts.image_filename FROM artifacts "
+                "JOIN chats ON chats.id = artifacts.chat_id "
+                "WHERE artifacts.chat_id = ? AND artifacts.image_filename IS NOT NULL",
+                (chat_id,),
+            ).fetchall()
+        return [ArtifactImage(book_id=book_id, filename=filename) for book_id, filename in rows]
 
     def delete_pending_artifact(self, artifact_id: int) -> ArtifactDeletion:
         """Deletes the artifact if it is still pending; a sent one is part of the history."""
