@@ -3,6 +3,8 @@
 // zoom. They live in their own layer between the page image and the text layer and
 // never touch the text, so selection, find and "Add to chat" work through them.
 
+import { isMac } from "./layout.js";
+
 export const PRESET_COLORS = [
   { name: "Yellow", value: "#ffe94d" },
   { name: "Green", value: "#8ef0a0" },
@@ -11,6 +13,8 @@ export const PRESET_COLORS = [
   { name: "Orange", value: "#ffb866" },
 ];
 
+// How long the "Undo" bar stays after a change.
+const UNDO_BAR_MS = 8000;
 const COLOR_KEY = "read-with-me.highlight-color";
 const isColor = (value) => /^#[0-9a-f]{6}$/i.test(value ?? "");
 
@@ -269,34 +273,88 @@ export function createHighlights({ container, onError }) {
     return parts;
   }
 
+  const toLocal = ({ id, page, rects, text, color }) => ({ id, page, rects, text, color });
+
+  // Undo ----------------------------------------------------------------------
+
+  // What the reader can take back, newest last: { label, run() }. Per open book.
+  let undoStack = [];
+  let barTimer = null;
+  const bar = document.createElement("div");
+  bar.className = "undo-bar";
+  bar.hidden = true;
+  const barLabel = document.createElement("span");
+  const undoButton = document.createElement("button");
+  undoButton.type = "button";
+  undoButton.className = "button";
+  undoButton.textContent = "Undo";
+  undoButton.addEventListener("click", () => undo());
+  bar.append(barLabel, undoButton);
+  container.parentElement.append(bar);
+
+  function record(label, run) {
+    undoStack.push({ label, run });
+    barLabel.textContent = label;
+    bar.hidden = false;
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => {
+      bar.hidden = true;
+    }, UNDO_BAR_MS);
+  }
+
+  function resetUndo() {
+    undoStack = [];
+    clearTimeout(barTimer);
+    bar.hidden = true;
+  }
+
+  /** Takes back the reader's latest highlight change. Returns whether there was one. */
+  async function undo() {
+    const step = undoStack.pop();
+    clearTimeout(barTimer);
+    bar.hidden = true;
+    if (!step) return false;
+    await step.run();
+    return true;
+  }
+
+  // Creating --------------------------------------------------------------------
+
+  async function create(forBook, part, color) {
+    const response = await request(`/api/books/${forBook}/highlights`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...part, color }),
+    });
+    if (!response?.ok) return null;
+    return toLocal(await response.json());
+  }
+
   async function add(parts, color) {
     rememberColor(color);
     const current = generation;
     const forBook = bookId;
     if (forBook === null) return;
     // One highlight per page, saved together; a failure leaves the others in place.
-    await Promise.all(
-      parts.map(async (part) => {
-        const response = await request(`/api/books/${forBook}/highlights`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...part, color }),
-        });
-        if (!response?.ok || current !== generation) return;
-        const created = await response.json();
-        highlights.push(toLocal(created));
-        renderPageNumber(created.page);
-      }),
-    );
+    const created = (
+      await Promise.all(
+        parts.map(async (part) => {
+          const highlight = await create(forBook, part, color);
+          if (!highlight || current !== generation) return null;
+          highlights.push(highlight);
+          renderPageNumber(highlight.page);
+          return highlight;
+        }),
+      )
+    ).filter(Boolean);
+    if (created.length) {
+      record("Highlight added", () => Promise.all(created.map((h) => destroy(h))));
+    }
   }
-
-  const toLocal = ({ id, page, rects, text, color }) => ({ id, page, rects, text, color });
 
   // Editing an existing highlight ---------------------------------------------
 
-  async function changeColor(highlight, color) {
-    hide();
-    rememberColor(color);
+  async function setColor(highlight, color) {
     const response = await request(`/api/highlights/${highlight.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -308,10 +366,33 @@ export function createHighlights({ container, onError }) {
     renderPageNumber(highlight.page);
   }
 
-  async function remove(highlight) {
+  async function changeColor(highlight, color) {
     hide();
+    rememberColor(color);
+    const before = highlight.color;
+    if (before === color) return;
+    await setColor(highlight, color);
+    record("Color changed", () => setColor(highlight, before));
+  }
+
+  async function destroy(highlight) {
     const response = await request(`/api/highlights/${highlight.id}`, { method: "DELETE" });
     if (response) forget(highlight); // 404 too: gone is what the reader wanted
+    return Boolean(response);
+  }
+
+  async function remove(highlight) {
+    hide();
+    if (!(await destroy(highlight))) return;
+    const forBook = bookId;
+    const current = generation;
+    record("Highlight removed", async () => {
+      if (current !== generation) return;
+      const restored = await create(forBook, highlight, highlight.color);
+      if (!restored || current !== generation) return;
+      highlights.push(restored);
+      renderPageNumber(restored.page);
+    });
   }
 
   function forget(highlight) {
@@ -357,8 +438,19 @@ export function createHighlights({ container, onError }) {
   document.addEventListener("mousedown", (event) => {
     if (!popup.contains(event.target)) hide();
   });
+  // Cmd+Z on macOS, Ctrl+Z elsewhere, undoes the latest highlight change while the
+  // reader is in the viewer or nowhere in particular (not typing in the chat).
+  const viewerPane = container.closest(".viewer");
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") hide();
+    const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    if (!modifier || event.altKey || event.shiftKey || event.code !== "KeyZ") return;
+    const target = event.target;
+    const inViewer =
+      target === document.body || target === document.documentElement || viewerPane.contains(target);
+    if (!inViewer || container.hidden || undoStack.length === 0) return;
+    event.preventDefault();
+    undo();
   });
 
   return {
@@ -367,6 +459,7 @@ export function createHighlights({ container, onError }) {
       bookId = id;
       highlights = [];
       hide();
+      resetUndo();
       try {
         const response = await fetch(`/api/books/${id}/highlights`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -385,6 +478,7 @@ export function createHighlights({ container, onError }) {
       bookId = null;
       highlights = [];
       hide();
+      resetUndo();
       renderAll();
     },
     partsOf,
