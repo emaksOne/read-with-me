@@ -5,19 +5,24 @@ const STORAGE_KEY = "read-with-me.layout";
 const KEYBOARD_STEP = 16; // px per arrow key press on a divider
 
 /**
- * pane: the <aside>; toggle: its show/hide button; handle: its divider;
- * side: which edge of the window the pane sits on; widthVar: the CSS custom
- * property on the shell that sizes its grid column.
+ * Per pane: widthVar is the CSS custom property on the shell that sizes its grid
+ * column (its value in app.css is the default width); grows is +1 when dragging
+ * the divider right widens the pane, -1 when it narrows it; code is the shortcut
+ * key; min/max bound the width in px, and maxShare caps it as a share of the window.
  */
 const PANES = {
-  library: { side: "left", widthVar: "--library-width", key: "KeyB", width: 260, min: 180, max: 520 },
-  chat: { side: "right", widthVar: "--chat-width", key: "KeyJ", width: 380, min: 280, max: 800 },
+  library: { widthVar: "--library-width", grows: 1, code: "KeyB", min: 180, max: 520, maxShare: 0.4 },
+  chat: { widthVar: "--chat-width", grows: -1, code: "KeyJ", min: 280, max: 800, maxShare: 0.5 },
 };
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
-const clamp = (value, { min, max }) => Math.round(Math.min(max, Math.max(min, value)));
+const platform = navigator.userAgentData?.platform ?? navigator.platform;
+const isMac = /mac|iphone|ipad/i.test(platform);
 
-function loadState() {
+/** The widest the pane may be right now: its own max, or its share of the window. */
+const maxWidth = (spec) => Math.max(spec.min, Math.min(spec.max, Math.floor(window.innerWidth * spec.maxShare)));
+const clamp = (value, spec) => Math.round(Math.min(maxWidth(spec), Math.max(spec.min, value)));
+
+function loadState(defaultWidth) {
   let saved = {};
   try {
     saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
@@ -29,7 +34,9 @@ function loadState() {
     const entry = saved[name] ?? {};
     state[name] = {
       visible: typeof entry.visible === "boolean" ? entry.visible : true,
-      width: Number.isFinite(entry.width) ? clamp(entry.width, spec) : spec.width,
+      width: Number.isFinite(entry.width)
+        ? Math.min(spec.max, Math.max(spec.min, entry.width))
+        : defaultWidth(spec),
     };
   }
   return state;
@@ -43,27 +50,30 @@ function saveState(state) {
   }
 }
 
-/** elements: { shell, library: { pane, toggle, handle }, chat: { pane, toggle, handle } } */
+/** elements: { shell, library: { pane, button, handle }, chat: { pane, button, handle } } */
 export function createLayout(elements) {
   const { shell } = elements;
-  const state = loadState();
+  const defaultWidth = (spec) => Number.parseFloat(getComputedStyle(shell).getPropertyValue(spec.widthVar));
+  const state = loadState(defaultWidth);
 
   function apply(name) {
     const spec = PANES[name];
-    const { pane, toggle, handle } = elements[name];
+    const { pane, button, handle } = elements[name];
     const { visible, width } = state[name];
     pane.hidden = !visible;
-    shell.style.setProperty(spec.widthVar, visible ? `${width}px` : "0px");
-    toggle.setAttribute("aria-expanded", String(visible));
-    toggle.classList.toggle("active", visible);
-    handle.setAttribute("aria-valuenow", String(width));
+    // The CSS cap keeps a saved width from crowding the viewer if the window is now narrower.
+    shell.style.setProperty(spec.widthVar, visible ? `min(${width}px, ${spec.maxShare * 100}vw)` : "0px");
+    button.setAttribute("aria-expanded", String(visible));
+    button.classList.toggle("active", visible);
+    handle.setAttribute("aria-valuemax", String(maxWidth(spec)));
+    handle.setAttribute("aria-valuenow", String(Math.min(width, maxWidth(spec))));
   }
 
   function toggle(name) {
-    const { pane } = elements[name];
+    const { pane, button } = elements[name];
     const hiding = state[name].visible;
     // Don't leave keyboard focus inside a pane that is about to disappear.
-    if (hiding && pane.contains(document.activeElement)) elements[name].toggle.focus();
+    if (hiding && pane.contains(document.activeElement)) button.focus();
     state[name].visible = !hiding;
     apply(name);
     saveState(state);
@@ -75,14 +85,15 @@ export function createLayout(elements) {
   }
 
   for (const [name, spec] of Object.entries(PANES)) {
-    const { toggle: button, handle } = elements[name];
+    const { button, handle } = elements[name];
     handle.setAttribute("aria-valuemin", String(spec.min));
-    handle.setAttribute("aria-valuemax", String(spec.max));
     apply(name);
 
     button.addEventListener("click", () => toggle(name));
+    const letter = spec.code.slice(-1);
+    button.title = `Show/hide ${name} (${isMac ? "⌘" : "Ctrl+"}${letter})`;
 
-    // Drag: the pane's width is the distance from its window edge to the pointer.
+    // Drag: the pane's width follows the pointer's distance from the pane's window edge.
     handle.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -90,8 +101,7 @@ export function createLayout(elements) {
       document.body.classList.add("resizing");
       const bounds = shell.getBoundingClientRect();
       const onMove = (move) => {
-        const width = spec.side === "left" ? move.clientX - bounds.left : bounds.right - move.clientX;
-        resize(name, width);
+        resize(name, spec.grows > 0 ? move.clientX - bounds.left : bounds.right - move.clientX);
       };
       const onEnd = () => {
         handle.removeEventListener("pointermove", onMove);
@@ -102,13 +112,18 @@ export function createLayout(elements) {
       handle.addEventListener("lostpointercapture", onEnd, { once: true });
     });
 
-    // Keyboard: arrows move the divider the way they point.
+    // Keyboard: arrows move the divider the way they point; Home/End jump to the limits.
     handle.addEventListener("keydown", (event) => {
-      const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (!direction) return;
+      const current = Math.min(state[name].width, maxWidth(spec));
+      const target = {
+        ArrowLeft: current - spec.grows * KEYBOARD_STEP,
+        ArrowRight: current + spec.grows * KEYBOARD_STEP,
+        Home: spec.min,
+        End: maxWidth(spec),
+      }[event.key];
+      if (target === undefined) return;
       event.preventDefault();
-      const grow = spec.side === "left" ? direction : -direction;
-      resize(name, state[name].width + grow * KEYBOARD_STEP);
+      resize(name, target);
       saveState(state);
     });
   }
@@ -118,18 +133,9 @@ export function createLayout(elements) {
   window.addEventListener("keydown", (event) => {
     const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     if (!modifier || event.altKey || event.shiftKey || event.repeat) return;
-    const name = Object.keys(PANES).find((pane) => PANES[pane].key === event.code);
+    const name = Object.keys(PANES).find((pane) => PANES[pane].code === event.code);
     if (!name) return;
     event.preventDefault();
     toggle(name);
   });
-
-  // Tooltips show the platform's shortcut.
-  const mod = isMac ? "⌘" : "Ctrl+";
-  for (const [name, label] of [["library", "library"], ["chat", "chat"]]) {
-    const letter = PANES[name].key.slice(-1);
-    elements[name].toggle.title = `Show/hide ${label} (${mod}${letter})`;
-  }
-
-  return { toggle };
 }

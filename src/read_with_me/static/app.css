@@ -38,10 +38,10 @@ html, body {
   color: var(--fg);
 }
 
-/* Side widths come from layout.js (0px when hidden); caps keep the viewer usable on narrow windows. */
+/* layout.js sets the side widths (0px when hidden); the :root values are the defaults. */
 .shell {
   display: grid;
-  grid-template-columns: min(var(--library-width), 40vw) minmax(0, 1fr) min(var(--chat-width), 50vw);
+  grid-template-columns: var(--library-width) minmax(0, 1fr) var(--chat-width);
   grid-template-areas: "library viewer chat";
   height: 100vh;
 }

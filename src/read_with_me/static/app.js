@@ -17,12 +17,12 @@ createLayout({
   shell: document.querySelector(".shell"),
   library: {
     pane: library,
-    toggle: document.getElementById("toggle-library"),
+    button: document.getElementById("toggle-library"),
     handle: document.getElementById("library-resizer"),
   },
   chat: {
     pane: document.getElementById("chat"),
-    toggle: document.getElementById("toggle-chat"),
+    button: document.getElementById("toggle-chat"),
     handle: document.getElementById("chat-resizer"),
   },
 });
