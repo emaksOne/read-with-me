@@ -72,6 +72,78 @@ const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.p
 const cleanSelection = (text) =>
   text.replace(/[ \t\u00a0]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
 
+/** The DOM position under a point: { node, offset } or null. */
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) {
+    const pos = document.caretPositionFromPoint(x, y);
+    return pos ? { node: pos.offsetNode, offset: pos.offset } : null;
+  }
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+/** Whether an element is a span holding text (not a marked-content wrapper). */
+const isTextSpan = (el) => el?.tagName === "SPAN" && !el.classList.contains("markedContent");
+
+/** The point in a text layer's text nearest to (x, y): the caret at the closest span. */
+function nearestTextCaret(layer, x, y) {
+  let best = null;
+  let bestDistance = Infinity;
+  for (const span of layer.querySelectorAll("span")) {
+    if (span.firstElementChild || !span.textContent.trim()) continue;
+    const rect = span.getBoundingClientRect();
+    const dx = Math.max(rect.left - x, 0, x - rect.right);
+    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+    const distance = dy * dy * 4 + dx * dx; // lines matter more than columns
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = rect;
+    }
+  }
+  if (!best) return null;
+  const rect = best;
+  return caretAt(Math.min(Math.max(x, rect.left + 1), rect.right - 1), rect.top + rect.height / 2);
+}
+
+/**
+ * Makes drag-selecting start where the reader pressed even when that is the blank
+ * space between lines. There the browser hit-tests the bare text layer and anchors
+ * the selection at an arbitrary, often much later, position, so the first lines
+ * are skipped. A press that isn't on a text span is handled here: the anchor snaps
+ * to the nearest text and the drag extends the selection from it.
+ */
+function fixGapSelection(container) {
+  container.addEventListener("mousedown", (event) => {
+    if (event.button !== 0 || event.shiftKey || event.detail > 1) return;
+    const target = event.target;
+    const layer = target.closest?.(".textLayer");
+    if (!layer || isTextSpan(target)) return;
+    const anchor = nearestTextCaret(layer, event.clientX, event.clientY);
+    if (!anchor) return;
+    event.preventDefault();
+    const selection = document.getSelection();
+    selection.setBaseAndExtent(anchor.node, anchor.offset, anchor.node, anchor.offset);
+    const extend = (move) => {
+      const under = document.elementFromPoint(move.clientX, move.clientY);
+      const layerNow = under?.closest?.(".textLayer") ?? layer;
+      const focus = isTextSpan(under)
+        ? caretAt(move.clientX, move.clientY)
+        : nearestTextCaret(layerNow, move.clientX, move.clientY);
+      if (focus) {
+        selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+      }
+    };
+    const stop = () => {
+      document.removeEventListener("mousemove", extend);
+      document.removeEventListener("mouseup", stop);
+      window.removeEventListener("blur", stop);
+    };
+    document.addEventListener("mousemove", extend);
+    document.addEventListener("mouseup", stop);
+    window.addEventListener("blur", stop); // a mouseup outside the window never arrives
+  });
+}
+
 /**
  * The "Add to chat" popup: shown on mouseup over the text layer while text is
  * selected, hidden once the selection clears or the reader clicks elsewhere.
@@ -364,6 +436,7 @@ export function createViewer(elements) {
   const saver = createPageSaver();
   const stage = container.parentElement;
   const findBar = createFindBar(stage, eventBus);
+  fixGapSelection(container);
   const selectionPopup = createSelectionPopup(container, onAddSelection);
   const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
