@@ -74,6 +74,25 @@ const chats = createChats({
 });
 let openBookId = null;
 
+const OPEN_BOOK_KEY = "read-with-me.open-book";
+
+function rememberOpenBook(bookId) {
+  try {
+    if (bookId === null) localStorage.removeItem(OPEN_BOOK_KEY);
+    else localStorage.setItem(OPEN_BOOK_KEY, String(bookId));
+  } catch {
+    // Storage unavailable: the book just won't be remembered.
+  }
+}
+
+function rememberedBookId() {
+  try {
+    return Number(localStorage.getItem(OPEN_BOOK_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Adds a passage or a screenshot from the book to the active chat (made first if the
  * book has none).
@@ -120,6 +139,7 @@ function markOpenBook() {
 
 function openBook(bookId) {
   openBookId = bookId;
+  rememberOpenBook(bookId);
   screenshotButton.disabled = false;
   markOpenBook();
   viewer.open(bookId);
@@ -149,6 +169,7 @@ async function deleteBook(book) {
   }
   if (openBookId === book.id) {
     openBookId = null;
+    rememberOpenBook(null);
     screenshotButton.disabled = true;
     viewer.close();
     chats.close();
@@ -192,25 +213,29 @@ function renderBooks(books) {
   markOpenBook();
 }
 
+/** Loads the library; resolves to the books, or null if it could not be loaded. */
 async function loadBooks() {
   let response;
   try {
     response = await fetch("/api/books");
   } catch {
     showError(["Could not load the library: the app is not reachable."]);
-    return;
+    return null;
   }
   if (!response.ok) {
     showError([await errorMessage(response)]);
-    return;
+    return null;
   }
-  renderBooks(await response.json());
+  const books = await response.json();
+  renderBooks(books);
+  return books;
 }
 
 async function uploadBooks(files) {
   if (files.length === 0) return;
   showError([]);
   const errors = [];
+  let lastAddedId = null;
   addButton.disabled = true;
   try {
     for (const file of files) {
@@ -220,7 +245,8 @@ async function uploadBooks(files) {
       form.append("file", file);
       try {
         const response = await fetch("/api/books", { method: "POST", body: form });
-        if (!response.ok) errors.push(await errorMessage(response));
+        if (response.ok) lastAddedId = (await response.json()).id;
+        else errors.push(await errorMessage(response));
       } catch {
         errors.push(`Could not add “${file.name}”: the app is not reachable.`);
       }
@@ -230,7 +256,10 @@ async function uploadBooks(files) {
     statusBox.hidden = true;
   }
   showError(errors);
-  await loadBooks();
+  const books = await loadBooks();
+  if (lastAddedId !== null && books?.some((book) => book.id === lastAddedId)) {
+    openBook(lastAddedId);
+  }
 }
 
 addButton.addEventListener("click", () => fileInput.click());
@@ -271,4 +300,8 @@ library.addEventListener("drop", (event) => {
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => event.preventDefault());
 
-loadBooks();
+loadBooks().then((books) => {
+  if (!books || books.length === 0) return;
+  const remembered = books.find((book) => book.id === rememberedBookId());
+  openBook((remembered ?? books[0]).id);
+});
