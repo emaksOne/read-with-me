@@ -13,17 +13,20 @@
   font-size: 14px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1c1c1e;
-    --bg-pane: #232326;
-    --fg: #f2f2f4;
-    --fg-muted: #98989f;
-    --border: #38383c;
-    --accent: #4c9bff;
-    --error: #ff6b5e;
-    --notice: #e0b252;
-  }
+:root { color-scheme: light; --pdf-page-bg: #ffffff; }
+
+/* Dark: the reader chose it, or chose nothing and the system is dark. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1c1c1e;
+  --bg-pane: #232326;
+  --fg: #f2f2f4;
+  --fg-muted: #98989f;
+  --border: #38383c;
+  --accent: #4c9bff;
+  --error: #ff6b5e;
+  --notice: #e0b252;
+  --pdf-page-bg: #0e0e10;
 }
 
 * { box-sizing: border-box; }
@@ -142,6 +145,8 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 .icon-button:hover { background: var(--border); color: var(--fg); }
 .icon-button.active { color: var(--fg); }
+.theme-toggle .icon-moon, .theme-toggle[data-theme="dark"] .icon-sun { display: none; }
+.theme-toggle[data-theme="dark"] .icon-moon { display: block; }
 
 .book-list {
   list-style: none;
@@ -392,8 +397,8 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 
 /* Highlights sit between the page image and the text layer and darken the page
- * like a marker, so the text stays readable and selectable on top. The page itself
- * is white in both themes, so they look the same in either. */
+ * like a marker, so the text stays readable and selectable on top. Multiply darkens
+ * white paper; on the dark page `screen` lights it up instead. */
 .highlight-layer {
   position: absolute;
   inset: 0;
@@ -404,6 +409,7 @@ body.resizing .viewer-container { pointer-events: none; }
   mix-blend-mode: multiply;
   border-radius: 2px;
 }
+:root[data-theme="dark"] .highlight-rect { mix-blend-mode: screen; }
 
 /* Screenshot mode: covers the pages; the reader drags a rectangle over them. */
 .capture-overlay {
@@ -436,9 +442,10 @@ body.resizing .viewer-container { pointer-events: none; }
   pointer-events: none;
 }
 
-/* PDF pages keep their own colors whatever the theme: white paper, canvas untouched. */
+/* Page paper follows the theme. In dark mode viewer.js also has pdf.js recolor text and
+   vector art (images are left alone), so no CSS filter here: it would invert figures. */
 .viewer-container .pdfViewer .page {
-  --page-bg-color: #ffffff;
+  --page-bg-color: var(--pdf-page-bg);
   filter: none;
 }
 

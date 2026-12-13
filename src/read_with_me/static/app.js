@@ -5,6 +5,7 @@ import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
+import { createTheme } from "./theme.js";
 import { createViewer } from "./viewer.js";
 
 const library = document.getElementById("library");
@@ -44,6 +45,10 @@ const viewer = createViewer({
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
   onAddSelection: (passage) => addToChat(passage),
+});
+createTheme({
+  button: document.getElementById("toggle-theme"),
+  onChange: (theme) => viewer.setTheme(theme),
 });
 const conversation = createConversation({
   scroller: document.getElementById("chat-scroller"),

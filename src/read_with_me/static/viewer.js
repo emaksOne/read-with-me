@@ -10,6 +10,7 @@ import {
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { isMac } from "./layout.js";
+import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
 
 const { getDocument, GlobalWorkerOptions } = globalThis.pdfjsLib;
 
@@ -463,7 +464,10 @@ export function createViewer(elements) {
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
   const findController = new PDFFindController({ eventBus, linkService });
-  const pdfViewer = new PDFViewer({ container, eventBus, linkService, findController });
+  const pageColorsFor = (theme) => (theme === "dark" ? DARK_PAGE_COLORS : null);
+  const pdfViewer = new PDFViewer({
+    container, eventBus, linkService, findController, pageColors: pageColorsFor(currentTheme()),
+  });
   linkService.setViewer(pdfViewer);
 
   const saver = createPageSaver();
@@ -677,9 +681,25 @@ export function createViewer(elements) {
     return regionCapture.start();
   }
 
+  /**
+   * Recolors the open book's pages for the theme. pdf.js remaps text and vector colors
+   * (images are untouched) when given pageColors; each page view reads them when it
+   * draws, so swapping them and redrawing keeps scroll position, zoom and page.
+   */
+  function setTheme(theme) {
+    const colors = pageColorsFor(theme);
+    pdfViewer.pageColors = colors;
+    for (const pageView of pdfViewer._pages ?? []) {
+      pageView.pageColors = colors;
+      pageView.reset();
+    }
+    if (pdfViewer.pdfDocument) pdfViewer.update();
+  }
+
   return {
     open,
     close,
+    setTheme,
     pageContext,
     goToPage,
     captureRegion,
