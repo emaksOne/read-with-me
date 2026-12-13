@@ -434,7 +434,68 @@ body.resizing .viewer-container { pointer-events: none; }
   background: var(--bg);
   border: 1px solid var(--border);
 }
-.message-assistant.streaming:empty::after { content: "…"; color: var(--fg-muted); }
+.message-assistant.streaming .message-text:empty::after { content: "…"; color: var(--fg-muted); }
+
+/* A rendered assistant reply. Code and math scroll sideways on their own rather than
+   widening the chat; tables too, since squeezing their cells would wrap every word. */
+.markdown { white-space: normal; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown :is(p, ul, ol, pre, blockquote, table, hr, .katex-display) { margin: 0 0 0.75em; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 0.5em; line-height: 1.25; }
+.markdown h1 { font-size: 1.35em; }
+.markdown h2 { font-size: 1.2em; }
+.markdown h3 { font-size: 1.08em; }
+.markdown :is(h4, h5, h6) { font-size: 1em; }
+.markdown :is(ul, ol) { padding-left: 1.4em; }
+.markdown li > :is(ul, ol) { margin-bottom: 0; }
+.markdown li > p { margin-bottom: 0.4em; }
+.markdown a { color: var(--accent); }
+.markdown blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  color: var(--fg-muted);
+}
+.markdown hr { border: 0; border-top: 1px solid var(--border); }
+.markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+.markdown :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.markdown pre {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-pane);
+}
+.markdown pre code.hljs {
+  padding: 8px 10px;
+  background: transparent;
+  overflow-wrap: normal;
+}
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+.markdown :is(th, td) {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+.markdown th { background: var(--bg-pane); }
+.markdown .katex { overflow-wrap: normal; }
+.markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
 .message-note {
   display: block;
   margin-top: 6px;

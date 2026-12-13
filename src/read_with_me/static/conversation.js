@@ -2,6 +2,7 @@
 // question and streams the reply in as Server-Sent Events. One reply at a time.
 
 import { errorMessage } from "./api.js";
+import { renderMarkdown } from "./markdown.js";
 
 const ERROR_NOTES = {
   not_logged_in: "Claude is not logged in. Run `claude` in a terminal and log in, then try again.",
@@ -68,12 +69,18 @@ export function createConversation(elements) {
     scroller.scrollTop = scroller.scrollHeight;
   }
 
+  // A user's message is shown as typed; an assistant reply is rendered from Markdown.
   function bubble(role, text) {
     const item = document.createElement("li");
     item.className = `message message-${role}`;
-    const body = document.createElement("span");
-    body.className = "message-text";
-    body.textContent = text;
+    const body = document.createElement("div");
+    if (role === "assistant") {
+      body.className = "message-text markdown";
+      body.innerHTML = renderMarkdown(text);
+    } else {
+      body.className = "message-text";
+      body.textContent = text;
+    }
     item.append(body);
     return item;
   }
@@ -125,7 +132,16 @@ export function createConversation(elements) {
     const id = chatId;
     const assistant = bubble("assistant", "");
     assistant.classList.add("streaming");
-    const replyText = assistant.querySelector(".message-text");
+    const replyBody = assistant.querySelector(".message-text");
+    let replyText = "";
+    // The reply is re-rendered whole as text arrives, at most once per frame.
+    let pendingFrame = 0;
+    const renderReply = () => {
+      pendingFrame = 0;
+      const follow = nearBottom();
+      replyBody.innerHTML = renderMarkdown(replyText);
+      if (follow && chatId === id) scrollToBottom();
+    };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
     streaming = { chatId: id, bubble: assistant };
     updateControls();
@@ -172,9 +188,8 @@ export function createConversation(elements) {
     try {
       for await (const { event, data } of readEvents(response)) {
         if (event === "text") {
-          const follow = nearBottom();
-          replyText.textContent += data.text;
-          if (follow && chatId === id) scrollToBottom();
+          replyText += data.text;
+          pendingFrame ||= requestAnimationFrame(renderReply);
         } else if (event === "error") {
           finished = true;
           addNote(assistant, "error", data.message || ERROR_NOTES[data.kind] || ERROR_NOTES.other);
@@ -186,6 +201,11 @@ export function createConversation(elements) {
     } catch {
       addNote(assistant, "error", "The connection to the app was lost.");
     } finally {
+      // Frames don't run in a hidden tab, so the last text is rendered here, not left pending.
+      if (pendingFrame) {
+        cancelAnimationFrame(pendingFrame);
+        renderReply();
+      }
       assistant.classList.remove("streaming");
       streaming = null;
       updateControls();
