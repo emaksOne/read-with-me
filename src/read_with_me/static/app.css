@@ -301,6 +301,115 @@ body.resizing .viewer-container { pointer-events: none; }
   filter: none;
 }
 
+/* Chat */
+
+.chat-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-tabs {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.chat-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 180px;
+  margin-bottom: -1px; /* the active tab's border covers the bar's */
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+}
+.chat-tab:hover { background: var(--border); }
+.chat-tab.active {
+  background: var(--bg);
+  border-color: var(--border);
+  border-bottom-color: var(--bg);
+}
+
+.chat-tab-label {
+  min-width: 0;
+  padding: 6px 4px 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-tab.active .chat-tab-label { color: var(--fg); }
+
+.chat-tab-input {
+  width: 140px;
+  margin: 3px 4px 3px 6px;
+  padding: 2px 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.chat-tab-delete {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.chat-tab:hover .chat-tab-delete,
+.chat-tab.active .chat-tab-delete,
+.chat-tab-delete:focus-visible { opacity: 1; }
+@media (hover: none) { .chat-tab-delete { opacity: 1; } }
+.chat-tab-delete:hover { color: var(--error); background: var(--bg-pane); }
+
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.model-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.select {
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+
 /* Dialogs */
 
 .dialog {

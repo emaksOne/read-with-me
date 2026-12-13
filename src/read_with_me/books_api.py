@@ -5,10 +5,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest, remove_book
-from read_with_me.storage import Book, PageOutOfRangeError, Storage
+from read_with_me.storage import (
+    UNSET,
+    Book,
+    ChatNotInBookError,
+    PageOutOfRangeError,
+    Storage,
+)
 
 router = APIRouter(prefix="/api/books")
 
@@ -67,14 +73,31 @@ def get_book(request: Request, book_id: int) -> BookOut:
 
 
 class BookPatch(BaseModel):
-    last_page: Annotated[int, Field(ge=1)]
+    """Omitted fields are left as they are. active_chat_id may be null (no active chat)."""
+
+    last_page: Annotated[int, Field(ge=1)] | None = None
+    active_chat_id: int | None = None
+
+    # Validators skip defaults, so this only rejects an explicit null.
+    @field_validator("last_page")
+    @classmethod
+    def _not_null(cls, value: int | None) -> int:
+        if value is None:
+            raise ValueError("must not be null")
+        return value
 
 
 @router.patch("/{book_id}")
 def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
     try:
-        book = _storage(request).set_last_page(book_id, patch.last_page)
-    except PageOutOfRangeError as error:
+        book = _storage(request).update_book(
+            book_id,
+            last_page=patch.last_page,
+            active_chat_id=(
+                patch.active_chat_id if "active_chat_id" in patch.model_fields_set else UNSET
+            ),
+        )
+    except (PageOutOfRangeError, ChatNotInBookError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     if book is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")

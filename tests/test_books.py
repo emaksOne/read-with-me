@@ -150,7 +150,7 @@ def test_last_page_outside_the_book_is_rejected(client: TestClient) -> None:
     book = upload(client, text_pdf(PAGES)).json()
     client.patch(f"/api/books/{book['id']}", json={"last_page": 2})
 
-    for page in (0, 4, "two"):
+    for page in (0, 4, "two", None):
         response = client.patch(f"/api/books/{book['id']}", json={"last_page": page})
         assert response.status_code == 422, page
 

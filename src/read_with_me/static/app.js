@@ -1,5 +1,8 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
 
+import { errorMessage } from "./api.js";
+import { createChats } from "./chats.js";
+import { confirmWith } from "./confirm.js";
 import { createLayout } from "./layout.js";
 import { createViewer } from "./viewer.js";
 
@@ -40,20 +43,21 @@ const viewer = createViewer({
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
 });
+const chats = createChats({
+  bar: document.getElementById("chat-tab-bar"),
+  tabList: document.getElementById("chat-tabs"),
+  newButton: document.getElementById("new-chat"),
+  errorBox: document.getElementById("chat-error"),
+  emptyNote: document.getElementById("chat-empty"),
+  panel: document.getElementById("chat-panel"),
+  modelSelect: document.getElementById("chat-model"),
+  deleteDialog: document.getElementById("chat-delete-dialog"),
+  deleteDialogChat: document.getElementById("chat-delete-dialog-chat"),
+});
 let openBookId = null;
 
 const NO_TEXT_NOTICE =
   "No text layer (scanned PDF): text selection and AI book search won't work.";
-
-async function errorMessage(response) {
-  try {
-    const body = await response.json();
-    if (typeof body.detail === "string") return body.detail;
-  } catch {
-    // fall through to the generic message
-  }
-  return `Something went wrong (HTTP ${response.status}).`;
-}
 
 function showError(messages) {
   errorBox.textContent = messages.join("\n");
@@ -73,18 +77,13 @@ function openBook(bookId) {
   openBookId = bookId;
   markOpenBook();
   viewer.open(bookId);
+  chats.open(bookId);
 }
 
 /** Asks before deleting; resolves true only if the reader chose Delete. */
 function confirmDelete(book) {
   deleteDialogBook.textContent = book.title;
-  deleteDialog.returnValue = "";
-  deleteDialog.showModal();
-  return new Promise((resolve) => {
-    deleteDialog.addEventListener("close", () => resolve(deleteDialog.returnValue === "delete"), {
-      once: true,
-    });
-  });
+  return confirmWith(deleteDialog);
 }
 
 async function deleteBook(book) {
@@ -105,6 +104,7 @@ async function deleteBook(book) {
   if (openBookId === book.id) {
     openBookId = null;
     viewer.close();
+    chats.close();
   }
   await loadBooks();
 }

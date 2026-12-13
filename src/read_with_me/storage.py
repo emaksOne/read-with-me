@@ -3,8 +3,11 @@
 import sqlite3
 import threading
 from dataclasses import dataclass
+from enum import Enum, auto
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+
+from read_with_me.config import Model
 
 DATABASE_FILENAME = "read_with_me.sqlite3"
 
@@ -24,12 +27,36 @@ _MIGRATIONS: tuple[str, ...] = (
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     """,
+    """
+    CREATE TABLE chats (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        model TEXT NOT NULL,
+        session_id TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX chats_book_id ON chats (book_id);
+    """,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 
 class PageOutOfRangeError(ValueError):
     """A page number outside the book; the message is fit to show the reader."""
+
+
+class ChatNotInBookError(ValueError):
+    """A chat id that is not one of the book's chats; the message is fit to show the reader."""
+
+
+class Unset(Enum):
+    """Marks an argument that was not given, where None is a meaningful value."""
+
+    UNSET = auto()
+
+
+UNSET = Unset.UNSET
 
 
 @dataclass(frozen=True)
@@ -42,6 +69,25 @@ class Book:
     last_page: int
     active_chat_id: int | None
     created_at: str
+
+
+@dataclass(frozen=True)
+class Chat:
+    id: int
+    book_id: int
+    title: str
+    model: Model
+    created_at: str
+
+
+_CHAT_COLUMNS = "id, book_id, title, model, created_at"
+
+
+def _row_to_chat(row: Any) -> Chat:
+    id_, book_id, title, model, created_at = row
+    return Chat(
+        id=id_, book_id=book_id, title=title, model=cast(Model, model), created_at=created_at
+    )
 
 
 _BOOK_COLUMNS = (
@@ -110,20 +156,39 @@ class Storage:
             ).fetchall()
         return [_row_to_book(row) for row in rows]
 
-    def set_last_page(self, book_id: int, last_page: int) -> Book | None:
-        """Returns the updated book, or None if there is no such book.
+    def update_book(
+        self,
+        book_id: int,
+        *,
+        last_page: int | None = None,
+        active_chat_id: int | None | Unset = UNSET,
+    ) -> Book | None:
+        """Changes the given fields, all or none. Returns the updated book, or None if
+        there is no such book. Pass active_chat_id=None to clear the active chat.
 
-        Raises PageOutOfRangeError if the book has no such page.
+        Raises PageOutOfRangeError if the book has no such page, and
+        ChatNotInBookError if the chat is not one of the book's.
         """
         with self._lock, self._conn:
             book = self._select_book(book_id)
             if book is None:
                 return None
-            if not 1 <= last_page <= book.page_count:
-                raise PageOutOfRangeError(
-                    f"Page {last_page} is not in this book (pages 1–{book.page_count})."
+            if last_page is not None:
+                if not 1 <= last_page <= book.page_count:
+                    raise PageOutOfRangeError(
+                        f"Page {last_page} is not in this book (pages 1–{book.page_count})."
+                    )
+                self._conn.execute(
+                    "UPDATE books SET last_page = ? WHERE id = ?", (last_page, book_id)
                 )
-            self._conn.execute("UPDATE books SET last_page = ? WHERE id = ?", (last_page, book_id))
+            if not isinstance(active_chat_id, Unset):
+                if active_chat_id is not None:
+                    chat = self._select_chat(active_chat_id)
+                    if chat is None or chat.book_id != book_id:
+                        raise ChatNotInBookError("That chat does not belong to this book.")
+                self._conn.execute(
+                    "UPDATE books SET active_chat_id = ? WHERE id = ?", (active_chat_id, book_id)
+                )
             return self._select_book(book_id)
 
     def delete_book(self, book_id: int) -> bool:
@@ -133,6 +198,62 @@ class Storage:
         """
         with self._lock, self._conn:
             cursor = self._conn.execute("DELETE FROM books WHERE id = ?", (book_id,))
+        return cursor.rowcount > 0
+
+    def add_chat(self, book_id: int, *, title: str, model: Model) -> Chat | None:
+        """Returns the new chat, or None if there is no such book."""
+        with self._lock, self._conn:
+            if self._select_book(book_id) is None:
+                return None
+            cursor = self._conn.execute(
+                "INSERT INTO chats (book_id, title, model) VALUES (?, ?, ?)",
+                (book_id, title, model),
+            )
+            chat = self._select_chat(cursor.lastrowid)
+        assert chat is not None
+        return chat
+
+    def get_chat(self, chat_id: int) -> Chat | None:
+        with self._lock:
+            return self._select_chat(chat_id)
+
+    def _select_chat(self, chat_id: int | None) -> Chat | None:
+        row = self._conn.execute(
+            f"SELECT {_CHAT_COLUMNS} FROM chats WHERE id = ?", (chat_id,)
+        ).fetchone()
+        return None if row is None else _row_to_chat(row)
+
+    def list_chats(self, book_id: int) -> list[Chat] | None:
+        """The book's chats, oldest first, or None if there is no such book."""
+        with self._lock:
+            if self._select_book(book_id) is None:
+                return None
+            rows = self._conn.execute(
+                f"SELECT {_CHAT_COLUMNS} FROM chats WHERE book_id = ? ORDER BY id", (book_id,)
+            ).fetchall()
+        return [_row_to_chat(row) for row in rows]
+
+    def update_chat(
+        self, chat_id: int, *, title: str | None = None, model: Model | None = None
+    ) -> Chat | None:
+        """Changes the given fields. Returns the updated chat, or None if there is no such chat."""
+        with self._lock, self._conn:
+            if title is not None:
+                self._conn.execute("UPDATE chats SET title = ? WHERE id = ?", (title, chat_id))
+            if model is not None:
+                self._conn.execute("UPDATE chats SET model = ? WHERE id = ?", (model, chat_id))
+            return self._select_chat(chat_id)
+
+    def delete_chat(self, chat_id: int) -> bool:
+        """Deletes the chat (no longer any book's active chat); foreign keys cascade
+        to everything that belongs to it. Returns False if there was no such chat.
+        """
+        with self._lock, self._conn:
+            # books.active_chat_id predates the chats table, so it has no foreign key.
+            self._conn.execute(
+                "UPDATE books SET active_chat_id = NULL WHERE active_chat_id = ?", (chat_id,)
+            )
+            cursor = self._conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
         return cursor.rowcount > 0
 
     def close(self) -> None:

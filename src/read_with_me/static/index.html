@@ -68,8 +68,26 @@
       <header class="pane-header">
         <h2>Chat</h2>
       </header>
+      <div id="chat-tab-bar" class="chat-tab-bar" hidden>
+        <div id="chat-tabs" class="chat-tabs" role="tablist" aria-label="Chats"></div>
+        <button id="new-chat" class="icon-button" type="button" aria-label="New chat" title="New chat">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+      </div>
       <div class="pane-body">
-        <p class="empty">Open a book to chat about it.</p>
+        <p id="chat-error" class="error" role="alert" hidden></p>
+        <p id="chat-empty" class="empty">Open a book to chat about it.</p>
+        <section id="chat-panel" class="chat-panel" role="tabpanel" hidden>
+          <label class="model-picker">
+            <span>Model</span>
+            <select id="chat-model" class="select">
+              <option value="sonnet">Sonnet</option>
+              <option value="opus">Opus</option>
+              <option value="haiku">Haiku</option>
+            </select>
+          </label>
+          <p class="empty">No messages yet.</p>
+        </section>
       </div>
     </aside>
   </div>
@@ -78,6 +96,17 @@
     <form method="dialog">
       <h3 id="delete-dialog-title" class="dialog-title">Delete book?</h3>
       <p class="dialog-text">“<span id="delete-dialog-book"></span>” and all its chats will be removed. This cannot be undone.</p>
+      <div class="dialog-actions">
+        <button class="button" type="submit" value="cancel" autofocus>Cancel</button>
+        <button class="button danger" type="submit" value="delete">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="chat-delete-dialog" class="dialog" aria-labelledby="chat-delete-dialog-title">
+    <form method="dialog">
+      <h3 id="chat-delete-dialog-title" class="dialog-title">Delete chat?</h3>
+      <p class="dialog-text">“<span id="chat-delete-dialog-chat"></span>” and all its messages will be removed. This cannot be undone.</p>
       <div class="dialog-actions">
         <button class="button" type="submit" value="cancel" autofocus>Cancel</button>
         <button class="button danger" type="submit" value="delete">Delete</button>
