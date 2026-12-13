@@ -852,9 +852,8 @@ body.resizing .viewer-container { pointer-events: none; }
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
 }
 
-/* Dark pages: the selection tint is a light, opaque blue and the text layer is blended
-   with `difference` (as with highlights): blue over the dark paper, near-black where the
-   cream canvas text sits under it. The layer's own glyphs stay transparent. */
-:root[data-theme="dark"] .textLayer { mix-blend-mode: difference; }
-:root[data-theme="dark"] .textLayer ::selection { background: #9cc3f5; color: transparent; }
+/* Dark pages: like light mode, a plain translucent tint (overlapping text-layer boxes
+   blend predictably; a blend mode on the layer made the overlaps cancel into dark bands).
+   Light blue keeps the cream canvas text readable. */
+:root[data-theme="dark"] .textLayer ::selection { background: rgb(150 190 255 / 0.4); color: transparent; }
 :root[data-theme="dark"] .textLayer br::selection { background: transparent; }
