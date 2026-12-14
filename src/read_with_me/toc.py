@@ -12,8 +12,13 @@ _HEADING_WINDOW = 5
 _MIN_ENTRIES = 3
 
 _HEADING = re.compile(r"(table\s+of\s+)?contents", re.IGNORECASE)
-# An entry: some words, optional dot leaders, then a page number.
-_ENTRY = re.compile(r"^(?=.*[^\W\d_]).*\S[\s.·…]*\s\d{1,4}$|^(?=.*[^\W\d_]).*\.{2,}\s*\d{1,4}$")
+# An entry is either some words ending in a page number (optionally after dot leaders), or,
+# for ebooks whose entries are links without page numbers, words led by a section number
+# ("1.1.2 Roots of ..."), or by "Part"/"Chapter"/"Appendix" and a number or letter.
+_ENDS_IN_PAGE = re.compile(r"(?=.*[^\W\d_]).*\S[\s.·…]*\s\d{1,4}")
+_LEADS_WITH_SECTION = re.compile(
+    r"(\d+(\.\d+)*\.?|(part|chapter|appendix)\s+[\dA-Z]+)\s+(?=.*[^\W\d_])\S.*", re.IGNORECASE
+)
 
 
 def find_toc_page(page_texts: list[str]) -> int | None:
@@ -37,5 +42,9 @@ def _is_toc_page(text: str) -> bool:
     )
     if heading_at is None:
         return False
-    entries = [line for line in lines[heading_at + 1 :] if _ENTRY.match(line)]
+    entries = [line for line in lines[heading_at + 1 :] if _is_entry(line)]
     return len(entries) >= _MIN_ENTRIES
+
+
+def _is_entry(line: str) -> bool:
+    return bool(_ENDS_IN_PAGE.fullmatch(line) or _LEADS_WITH_SECTION.fullmatch(line))

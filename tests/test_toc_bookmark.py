@@ -7,7 +7,7 @@ from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.storage import Storage
 from tests.fake_provider import FakeProvider
-from tests.pdf_fixtures import contents_page, text_pdf
+from tests.pdf_fixtures import contents_page, contents_page_without_page_numbers, text_pdf
 
 
 def upload(client: TestClient, pages: list[str]) -> Any:
@@ -135,4 +135,20 @@ def test_a_failure_creating_the_bookmark_does_not_fail_the_upload(
     book = upload(client, ["Title", contents_page(), "Text"])
 
     monkeypatch.undo()
+    assert bookmarks(client, book["id"]) == []
+
+
+def test_a_contents_page_of_numbered_sections_without_page_numbers_is_found(
+    client: TestClient,
+) -> None:
+    book = upload(client, ["Cover", "Copyright", contents_page_without_page_numbers(), "Text"])
+
+    assert [b["label"] for b in bookmarks(client, book["id"])] == ["table-content | page 3"]
+
+
+def test_a_heading_followed_by_plain_prose_is_not_a_contents_page(client: TestClient) -> None:
+    prose = "Contents\nThis chapter covers many things\nand then some others\nuntil the end"
+
+    book = upload(client, ["Cover", prose, "Text"])
+
     assert bookmarks(client, book["id"]) == []

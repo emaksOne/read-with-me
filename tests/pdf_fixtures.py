@@ -83,3 +83,17 @@ def contents_page(heading: str = "Contents") -> str:
     """The text of a table-of-contents page: a heading and entries with page numbers."""
     entries = ["Introduction 1", "Basics 9", "Gradients 27", "Optimisation 41"]
     return "\n".join([heading, *entries])
+
+
+def contents_page_without_page_numbers() -> str:
+    """An ebook-style contents page: hyperlinked entries led by section numbers, no page numbers."""
+    return "\n".join(
+        [
+            "contents",
+            "preface",
+            "Part 1 Preparations",
+            "1 Essentials of machine learning system design",
+            "1.1 ML system design: What are you?",
+            "1.1.1 Why ML system design is so important",
+        ]
+    )
