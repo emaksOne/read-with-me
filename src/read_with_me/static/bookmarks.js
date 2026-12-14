@@ -23,7 +23,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     errorBox.hidden = !message;
   }
 
-  const byPage = (p) => items.find((item) => item.page === p);
+  const byPage = (pageNumber) => items.find((item) => item.page === pageNumber);
 
   async function request(url, options) {
     try {
@@ -51,6 +51,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
   async function create(forPage) {
     showError(null);
     const forBook = bookId;
+    if (forBook === null) return;
     const response = await request(`/api/books/${forBook}/bookmarks`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -112,16 +113,17 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
   }
 
   function openMenu(anchor, bookmark) {
-    const same = menu?.anchor === anchor;
+    const alreadyOpenHere = menu?.anchor === anchor;
     closeMenu();
-    if (same) return;
+    if (alreadyOpenHere) return;
     const element = document.createElement("div");
     element.className = "bookmark-menu";
     element.setAttribute("role", "menu");
-    for (const [text, action, danger] of [
-      ["Rename", () => startRename(bookmark), false],
-      ["Delete", () => remove(bookmark), true],
-    ]) {
+    const entries = [
+      { text: "Rename", action: () => startRename(bookmark, anchor), danger: false },
+      { text: "Delete", action: () => remove(bookmark), danger: true },
+    ];
+    for (const { text, action, danger } of entries) {
       const entry = document.createElement("button");
       entry.type = "button";
       entry.className = danger ? "bookmark-menu-item danger" : "bookmark-menu-item";
@@ -155,20 +157,20 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     }
   });
 
-  function startRename(bookmark) {
+  // The editor inputs of the last render, by where they sit; startRename focuses the one
+  // next to the menu that was used.
+  let editors = { control: null, list: null };
+
+  function startRename(bookmark, anchor) {
     renamingId = bookmark.id;
     render();
-    for (const input of document.querySelectorAll(".bookmark-rename-input")) {
-      if (input.offsetParent !== null) {
-        input.focus();
-        input.select();
-        break;
-      }
-    }
+    const input = control.contains(anchor) ? editors.control : editors.list;
+    input?.focus();
+    input?.select();
   }
 
   /** The inline editor: the name part in a field, the fixed page suffix beside it. */
-  function renameEditor(bookmark) {
+  function renameEditor(bookmark, where) {
     const form = document.createElement("form");
     form.className = "bookmark-rename";
     const input = document.createElement("input");
@@ -181,6 +183,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     suffix.className = "bookmark-suffix";
     suffix.textContent = ` | page ${bookmark.page}`;
     form.append(input, suffix);
+    editors[where] = input;
     input.addEventListener("input", () => input.classList.remove("invalid"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -227,7 +230,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
       button.addEventListener("click", () => create(page));
       control.replaceChildren(button);
     } else if (renamingId === bookmark.id) {
-      control.replaceChildren(renameEditor(bookmark));
+      control.replaceChildren(renameEditor(bookmark, "control"));
     } else {
       const button = menuButton(bookmark, "bookmark-current", "Rename or delete this bookmark");
       button.textContent = bookmark.label;
@@ -244,7 +247,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
         row.className = "bookmark-row";
         if (bookmark.page === page) row.classList.add("current");
         if (renamingId === bookmark.id) {
-          row.append(renameEditor(bookmark));
+          row.append(renameEditor(bookmark, "list"));
           return row;
         }
         const jump = document.createElement("button");
@@ -264,6 +267,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
 
   function render() {
     closeMenu();
+    editors = { control: null, list: null };
     renderControl();
     renderList();
   }
