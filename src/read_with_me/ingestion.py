@@ -6,6 +6,7 @@ header per page, so grep/read results inside it carry page numbers.
 
 import io
 import logging
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path, PurePath
@@ -13,7 +14,8 @@ from pathlib import Path, PurePath
 from pypdf import PageObject, PdfReader
 from pypdf.errors import PyPdfError
 
-from read_with_me.storage import Book, Storage
+from read_with_me.storage import Book, BookmarkPageTakenError, Storage
+from read_with_me.toc import TOC_BOOKMARK_NAME, find_toc_page
 
 PDF_FILENAME = "book.pdf"
 TEXT_FILENAME = "book.txt"
@@ -58,7 +60,42 @@ def ingest(storage: Storage, books_dir: Path, data: bytes, filename: str) -> Boo
     except BaseException:
         remove_book(storage, books_dir, book.id)
         raise
+    _bookmark_table_of_contents(storage, book, parsed.page_texts)
     return book
+
+
+def backfill_table_of_contents(storage: Storage, books_dir: Path) -> None:
+    """Bookmark the contents page of books added before default bookmarks existed, from
+    their stored text. Each book is checked once; one that cannot be read is left
+    unchecked (retried next start) and never stops the others."""
+    for book in storage.list_books_unchecked_for_toc():
+        try:
+            text = (book_dir(books_dir, book.id) / TEXT_FILENAME).read_text("utf-8")
+            _bookmark_toc_page(storage, book, _split_pages(text, book.page_count))
+        except Exception as error:
+            log.warning("Could not check book %d for a table of contents: %s", book.id, error)
+
+
+_PAGE_HEADER = re.compile(r"^=== Page (\d+) ===\n", re.MULTILINE)
+
+
+def _split_pages(text: str, page_count: int) -> list[str]:
+    """Inverse of _page_marked_text: the text of each page, indexed by page number - 1."""
+    parts = _PAGE_HEADER.split(text)  # ["", "1", text1, "2", text2, ...]
+    pages = [""] * page_count
+    for number, page_text in zip(parts[1::2], parts[2::2]):
+        if 1 <= int(number) <= page_count:
+            pages[int(number) - 1] = page_text
+    return pages
+
+
+def _bookmark_table_of_contents(storage: Storage, book: Book, page_texts: list[str]) -> None:
+    """Adds the default `table-content` bookmark if the book has a contents page. Never
+    raises: on failure the book stays unchecked and the start-up back-fill retries it."""
+    try:
+        _bookmark_toc_page(storage, book, page_texts)
+    except Exception as error:
+        log.warning("Could not bookmark the table of contents of book %d: %s", book.id, error)
 
 
 def remove_book(storage: Storage, books_dir: Path, book_id: int) -> bool:
@@ -119,3 +156,15 @@ def _page_marked_text(page_texts: list[str]) -> str:
     return "".join(
         f"=== Page {number} ===\n{text.strip()}\n\n" for number, text in enumerate(page_texts, 1)
     )
+
+
+def _bookmark_toc_page(storage: Storage, book: Book, page_texts: list[str]) -> None:
+    """Adds the default bookmark on the contents page, if any, and marks the book checked."""
+    if (page := find_toc_page(page_texts)) is not None:
+        try:
+            storage.add_bookmark(
+                book.id, page_number=page, name=TOC_BOOKMARK_NAME, is_default=True
+            )
+        except BookmarkPageTakenError:
+            pass  # the reader's own bookmark wins
+    storage.mark_toc_checked(book.id)

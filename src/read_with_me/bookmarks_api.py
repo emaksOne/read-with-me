@@ -5,7 +5,13 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field, StringConstraints
 
-from read_with_me.storage import Bookmark, BookmarkPageTakenError, PageOutOfRangeError, Storage
+from read_with_me.storage import (
+    Bookmark,
+    BookmarkPageTakenError,
+    DefaultBookmarkError,
+    PageOutOfRangeError,
+    Storage,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -33,6 +39,8 @@ class BookmarkOut(BaseModel):
     page: int
     name: str
     label: str
+    # Created by the app: shown like any bookmark, but cannot be renamed or deleted.
+    default: bool
 
     @classmethod
     def of(cls, bookmark: Bookmark) -> "BookmarkOut":
@@ -42,6 +50,7 @@ class BookmarkOut(BaseModel):
             page=bookmark.page_number,
             name=bookmark.name,
             label=f"{bookmark.name} | page {bookmark.page_number}",
+            default=bookmark.is_default,
         )
 
 
@@ -81,7 +90,10 @@ def list_bookmarks(request: Request, book_id: int) -> list[BookmarkOut]:
 
 @router.patch("/bookmarks/{bookmark_id}")
 def rename_bookmark(request: Request, bookmark_id: int, patch: BookmarkPatch) -> BookmarkOut:
-    renamed = _storage(request).rename_bookmark(bookmark_id, patch.name)
+    try:
+        renamed = _storage(request).rename_bookmark(bookmark_id, patch.name)
+    except DefaultBookmarkError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
     if renamed is None:
         raise _bookmark_not_found()
     return BookmarkOut.of(renamed)
@@ -89,5 +101,9 @@ def rename_bookmark(request: Request, bookmark_id: int, patch: BookmarkPatch) ->
 
 @router.delete("/bookmarks/{bookmark_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_bookmark(request: Request, bookmark_id: int) -> None:
-    if not _storage(request).delete_bookmark(bookmark_id):
+    try:
+        deleted = _storage(request).delete_bookmark(bookmark_id)
+    except DefaultBookmarkError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+    if not deleted:
         raise _bookmark_not_found()

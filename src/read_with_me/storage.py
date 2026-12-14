@@ -90,6 +90,10 @@ _MIGRATIONS: tuple[str, ...] = (
         UNIQUE (book_id, page_number)
     );
     """,
+    # A default bookmark is created by the app and cannot be renamed or deleted.
+    "ALTER TABLE bookmarks ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;",
+    # Whether the book has been checked for a table of contents (existing rows: not yet).
+    "ALTER TABLE books ADD COLUMN toc_checked INTEGER NOT NULL DEFAULT 0;",
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
 
@@ -253,20 +257,30 @@ class Bookmark:
     page_number: int
     name: str
     created_at: str
+    is_default: bool = False
 
 
-_BOOKMARK_COLUMNS = "id, book_id, page_number, name, created_at"
+_BOOKMARK_COLUMNS = "id, book_id, page_number, name, created_at, is_default"
 _DEFAULT_BOOKMARK_NAME = re.compile(r"bookmark (\d+)")
 
 
 def _row_to_bookmark(row: Any) -> Bookmark:
     return Bookmark(
-        id=row[0], book_id=row[1], page_number=row[2], name=row[3], created_at=row[4]
+        id=row[0],
+        book_id=row[1],
+        page_number=row[2],
+        name=row[3],
+        created_at=row[4],
+        is_default=bool(row[5]),
     )
 
 
 class BookmarkPageTakenError(ValueError):
     """The page already has a bookmark."""
+
+
+class DefaultBookmarkError(ValueError):
+    """A default bookmark cannot be renamed or deleted; the message is fit to show the reader."""
 
 
 @dataclass(frozen=True)
@@ -696,7 +710,7 @@ class Storage:
         return cursor.rowcount > 0
 
     def add_bookmark(
-        self, book_id: int, *, page_number: int, name: str | None
+        self, book_id: int, *, page_number: int, name: str | None, is_default: bool = False
     ) -> Bookmark | None:
         """Returns the new bookmark, or None if there is no such book. A missing name gets
         `bookmark N`, N one above the highest default number in the book. Raises
@@ -711,8 +725,9 @@ class Storage:
                 name = self._next_default_bookmark_name(book_id)
             try:
                 cursor = self._conn.execute(
-                    "INSERT INTO bookmarks (book_id, page_number, name) VALUES (?, ?, ?)",
-                    (book_id, page_number, name),
+                    "INSERT INTO bookmarks (book_id, page_number, name, is_default) "
+                    "VALUES (?, ?, ?, ?)",
+                    (book_id, page_number, name, int(is_default)),
                 )
             except sqlite3.IntegrityError:
                 raise BookmarkPageTakenError(
@@ -752,16 +767,35 @@ class Storage:
         return [_row_to_bookmark(row) for row in rows]
 
     def rename_bookmark(self, bookmark_id: int, name: str) -> Bookmark | None:
-        """Returns the updated bookmark, or None if there is no such bookmark."""
+        """Returns the updated bookmark, or None if there is no such bookmark. Raises
+        DefaultBookmarkError for a default bookmark."""
         with self._lock, self._conn:
+            existing = self._select_bookmark(bookmark_id)
+            if existing is not None and existing.is_default:
+                raise DefaultBookmarkError("A default bookmark cannot be renamed.")
             self._conn.execute("UPDATE bookmarks SET name = ? WHERE id = ?", (name, bookmark_id))
             return self._select_bookmark(bookmark_id)
 
     def delete_bookmark(self, bookmark_id: int) -> bool:
-        """Returns False if there was no such bookmark."""
+        """Returns False if there was no such bookmark. Raises DefaultBookmarkError for a
+        default bookmark."""
         with self._lock, self._conn:
+            existing = self._select_bookmark(bookmark_id)
+            if existing is not None and existing.is_default:
+                raise DefaultBookmarkError("A default bookmark cannot be deleted.")
             cursor = self._conn.execute("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
         return cursor.rowcount > 0
+
+    def mark_toc_checked(self, book_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE books SET toc_checked = 1 WHERE id = ?", (book_id,))
+
+    def list_books_unchecked_for_toc(self) -> list[Book]:
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT {_BOOK_COLUMNS} FROM books WHERE toc_checked = 0 ORDER BY id"
+            ).fetchall()
+        return [_row_to_book(row) for row in rows]
 
     def close(self) -> None:
         self._conn.close()

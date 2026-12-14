@@ -4,7 +4,7 @@ import zlib
 
 
 def text_pdf(pages: list[str], title: str | None = None) -> bytes:
-    """A PDF whose pages each show one line of real (extractable) text."""
+    """A PDF whose pages show real (extractable) text; a newline starts a new line."""
     return _build([_text_page(text) for text in pages], title)
 
 
@@ -20,7 +20,8 @@ def _escape(text: str) -> str:
 # A page is its content stream plus resources; "%(image)d" is replaced by the
 # object number of the shared image once it exists.
 def _text_page(text: str) -> tuple[bytes, bytes]:
-    content = f"BT /F1 18 Tf 72 720 Td ({_escape(text)}) Tj ET".encode("latin-1")
+    lines = "\n".join(f"({_escape(line)}) Tj 0 -24 Td" for line in text.split("\n"))
+    content = f"BT /F1 18 Tf 72 720 Td {lines} ET".encode("latin-1")
     resources = b"<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>"
     return content, resources
 
@@ -76,3 +77,9 @@ def _build(pages: list[tuple[bytes, bytes]], title: str | None) -> bytes:
         trailer += b" /Info %d 0 R" % info
     out += b"trailer\n<< %s >>\nstartxref\n%d\n%%%%EOF\n" % (trailer, xref_at)
     return bytes(out)
+
+
+def contents_page(heading: str = "Contents") -> str:
+    """The text of a table-of-contents page: a heading and entries with page numbers."""
+    entries = ["Introduction 1", "Basics 9", "Gradients 27", "Optimisation 41"]
+    return "\n".join([heading, *entries])

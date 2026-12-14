@@ -1,6 +1,7 @@
 // Bookmarks: one named marker per book page, stored on the server. This module owns the
 // corner control over the page area, the Rename/Delete menu (shared with the sidebar
-// rows) and the sidebar list. It follows the viewer's current page (setPage) and
+// rows; default bookmarks, which the app creates, are shown without it) and the sidebar
+// list. It follows the viewer's current page (setPage) and
 // navigates with the viewer's own go-to-page (onGoToPage).
 
 import { errorMessage } from "./api.js";
@@ -237,6 +238,17 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
       button.append(text);
       button.addEventListener("click", () => create(page));
       control.replaceChildren(button);
+    } else if (bookmark.default) {
+      // Built in: plain text, no menu to open.
+      const badge = document.createElement("div");
+      badge.className = "bookmark-current bookmark-default";
+      badge.title = `${bookmark.label} (default bookmark)`;
+      badge.insertAdjacentHTML("afterbegin", BOOKMARK_ICON);
+      const text = document.createElement("span");
+      text.className = "bookmark-current-label";
+      text.textContent = bookmark.label;
+      badge.append(text);
+      control.replaceChildren(badge);
     } else if (renamingId === bookmark.id) {
       control.replaceChildren(renameEditor(bookmark, "control"));
     } else {
@@ -269,6 +281,14 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
         jump.textContent = bookmark.label;
         jump.title = bookmark.label;
         jump.addEventListener("click", () => onGoToPage(bookmark.page));
+        if (bookmark.default) {
+          const tag = document.createElement("span");
+          tag.className = "bookmark-default-tag";
+          tag.textContent = "default";
+          tag.title = "Default bookmark: it cannot be renamed or deleted";
+          row.append(jump, tag);
+          return row;
+        }
         const more = menuButton(bookmark, "bookmark-more", "Rename or delete");
         more.textContent = "⋯";
         more.setAttribute("aria-label", `Options for ${bookmark.label}`);

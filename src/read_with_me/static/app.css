@@ -943,6 +943,16 @@ body.resizing .viewer-container { pointer-events: none; }
   cursor: pointer;
 }
 .bookmark-more:hover { color: var(--fg); background: var(--bg); }
+.bookmark-default { cursor: default; opacity: 1; }
+.bookmark-default-tag {
+  flex: none;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
 
 .bookmark-rename { gap: 0; margin: 0; padding: 3px 6px; }
 .bookmark-row .bookmark-rename { flex: 1; min-width: 0; box-shadow: none; }

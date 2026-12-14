@@ -1,5 +1,7 @@
 """FastAPI application factory: one process serving the API and the static frontend."""
 
+import asyncio
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +17,7 @@ from read_with_me.chats_api import router as chats_router
 from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
 from read_with_me.highlights_api import router as highlights_router
+from read_with_me.ingestion import backfill_table_of_contents
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
@@ -36,9 +39,21 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
             storage, chat_provider, app.state.books_dir, web_search=config.web_search
         )
         app.state.chat_service = chat_service
+        # Books added before default bookmarks existed get theirs, off the start-up path.
+        backfill_done = threading.Event()
+        app.state.toc_backfill_done = backfill_done
+
+        def backfill() -> None:
+            try:
+                backfill_table_of_contents(storage, app.state.books_dir)
+            finally:
+                backfill_done.set()
+
+        backfill_task = asyncio.create_task(asyncio.to_thread(backfill))
         try:
             yield
         finally:
+            await backfill_task
             # A reply still running at shutdown is saved as stopped before storage closes.
             await chat_service.stop()
             storage.close()
