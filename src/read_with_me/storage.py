@@ -1,6 +1,7 @@
 """SQLite repository. The only module that touches the database."""
 
 import json
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass, replace
@@ -78,6 +79,16 @@ _MIGRATIONS: tuple[str, ...] = (
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     CREATE INDEX highlights_book_id ON highlights (book_id);
+    """,
+    """
+    CREATE TABLE bookmarks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        page_number INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (book_id, page_number)
+    );
     """,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
@@ -233,6 +244,29 @@ def _row_to_highlight(row: Any) -> Highlight:
         color=color,
         created_at=created_at,
     )
+
+
+@dataclass(frozen=True)
+class Bookmark:
+    id: int
+    book_id: int
+    page_number: int
+    name: str
+    created_at: str
+
+
+_BOOKMARK_COLUMNS = "id, book_id, page_number, name, created_at"
+_DEFAULT_BOOKMARK_NAME = re.compile(r"bookmark (\d+)")
+
+
+def _row_to_bookmark(row: Any) -> Bookmark:
+    return Bookmark(
+        id=row[0], book_id=row[1], page_number=row[2], name=row[3], created_at=row[4]
+    )
+
+
+class BookmarkPageTakenError(ValueError):
+    """The page already has a bookmark."""
 
 
 @dataclass(frozen=True)
@@ -659,6 +693,74 @@ class Storage:
         """Returns False if there was no such highlight."""
         with self._lock, self._conn:
             cursor = self._conn.execute("DELETE FROM highlights WHERE id = ?", (highlight_id,))
+        return cursor.rowcount > 0
+
+    def add_bookmark(
+        self, book_id: int, *, page_number: int, name: str | None
+    ) -> Bookmark | None:
+        """Returns the new bookmark, or None if there is no such book. A missing name gets
+        `bookmark N`, N one above the highest default number in the book. Raises
+        PageOutOfRangeError if the book has no such page and BookmarkPageTakenError if the
+        page already has a bookmark."""
+        with self._lock, self._conn:
+            book = self._select_book(book_id)
+            if book is None:
+                return None
+            check_page(book, page_number)
+            if name is None:
+                name = self._next_default_bookmark_name(book_id)
+            try:
+                cursor = self._conn.execute(
+                    "INSERT INTO bookmarks (book_id, page_number, name) VALUES (?, ?, ?)",
+                    (book_id, page_number, name),
+                )
+            except sqlite3.IntegrityError:
+                raise BookmarkPageTakenError(
+                    f"Page {page_number} already has a bookmark."
+                ) from None
+            bookmark = self._select_bookmark(cursor.lastrowid)
+        assert bookmark is not None
+        return bookmark
+
+    def _next_default_bookmark_name(self, book_id: int) -> str:
+        rows = self._conn.execute(
+            "SELECT name FROM bookmarks WHERE book_id = ?", (book_id,)
+        ).fetchall()
+        numbers = [
+            int(match.group(1))
+            for (existing,) in rows
+            if (match := _DEFAULT_BOOKMARK_NAME.fullmatch(existing))
+        ]
+        return f"bookmark {max(numbers, default=0) + 1}"
+
+    def _select_bookmark(self, bookmark_id: int | None) -> Bookmark | None:
+        row = self._conn.execute(
+            f"SELECT {_BOOKMARK_COLUMNS} FROM bookmarks WHERE id = ?", (bookmark_id,)
+        ).fetchone()
+        return None if row is None else _row_to_bookmark(row)
+
+    def list_bookmarks(self, book_id: int) -> list[Bookmark] | None:
+        """The book's bookmarks by page; None if there is no such book."""
+        with self._lock:
+            if self._select_book(book_id) is None:
+                return None
+            rows = self._conn.execute(
+                f"SELECT {_BOOKMARK_COLUMNS} FROM bookmarks WHERE book_id = ? "
+                "ORDER BY page_number",
+                (book_id,),
+            ).fetchall()
+        return [_row_to_bookmark(row) for row in rows]
+
+    def rename_bookmark(self, bookmark_id: int, name: str) -> Bookmark | None:
+        """Returns the updated bookmark, or None if there is no such bookmark."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE bookmarks SET name = ? WHERE id = ?", (name, bookmark_id))
+            return self._select_bookmark(bookmark_id)
+
+    def delete_bookmark(self, bookmark_id: int) -> bool:
+        """Returns False if there was no such bookmark."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
         return cursor.rowcount > 0
 
     def close(self) -> None:

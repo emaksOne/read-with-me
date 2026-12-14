@@ -24,6 +24,12 @@
         <p id="library-status" class="status" role="status" hidden></p>
         <ul id="book-list" class="book-list" aria-label="Books"></ul>
         <p id="library-empty" class="empty">No books yet. Add a PDF or drop one here.</p>
+        <section id="bookmarks" class="bookmarks" aria-labelledby="bookmarks-title" hidden>
+          <h3 id="bookmarks-title" class="section-title">Bookmarks</h3>
+          <p id="bookmarks-error" class="error" role="alert" hidden></p>
+          <ul id="bookmark-list" class="bookmark-list" aria-label="Bookmarks"></ul>
+          <p id="bookmarks-empty" class="empty">No bookmarks yet</p>
+        </section>
       </div>
       <div class="drop-hint" aria-hidden="true">Drop PDF to add it</div>
       <div id="library-resizer" class="resizer" role="separator" aria-orientation="vertical"
@@ -63,6 +69,7 @@
         <div id="viewer-empty" class="pane-body empty-state">
           <p class="empty">Open a book from the library to start reading.</p>
         </div>
+        <div id="bookmark-control" class="bookmark-control" hidden></div>
         <!-- pdf.js requires an absolutely positioned container whose first child is the viewer. -->
         <div id="viewer-container" class="viewer-container" hidden><div class="pdfViewer"></div></div>
       </div>

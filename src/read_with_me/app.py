@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from read_with_me.artifacts_api import router as artifacts_router
+from read_with_me.bookmarks_api import router as bookmarks_router
 from read_with_me.books_api import router as books_router
 from read_with_me.chat_service import ChatService
 from read_with_me.chats_api import router as chats_router
@@ -57,6 +58,7 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app.include_router(replies_router)
     app.include_router(artifacts_router)
     app.include_router(highlights_router)
+    app.include_router(bookmarks_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

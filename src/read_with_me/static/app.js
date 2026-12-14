@@ -1,6 +1,7 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
 
 import { errorMessage } from "./api.js";
+import { createBookmarks } from "./bookmarks.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import { createConversation } from "./conversation.js";
@@ -32,6 +33,15 @@ const layout = createLayout({
   },
 });
 
+const bookmarks = createBookmarks({
+  control: document.getElementById("bookmark-control"),
+  section: document.getElementById("bookmarks"),
+  list: document.getElementById("bookmark-list"),
+  emptyNote: document.getElementById("bookmarks-empty"),
+  errorBox: document.getElementById("bookmarks-error"),
+  onGoToPage: (page) => viewer.goToPage(page), // runs on a click, after viewer exists
+});
+
 const viewer = createViewer({
   container: document.getElementById("viewer-container"),
   toolbar: document.getElementById("viewer-toolbar"),
@@ -45,6 +55,7 @@ const viewer = createViewer({
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
   onAddSelection: (passage) => addToChat(passage),
+  onPageChange: (page) => bookmarks.setPage(page),
 });
 createTheme({
   button: document.getElementById("toggle-theme"),
@@ -147,6 +158,7 @@ function openBook(bookId) {
   rememberOpenBook(bookId);
   screenshotButton.disabled = false;
   markOpenBook();
+  bookmarks.setBook(bookId);
   viewer.open(bookId);
   chats.open(bookId);
 }
@@ -177,6 +189,7 @@ async function deleteBook(book) {
     rememberOpenBook(null);
     screenshotButton.disabled = true;
     viewer.close();
+    bookmarks.setBook(null);
     chats.close();
   }
   await loadBooks();

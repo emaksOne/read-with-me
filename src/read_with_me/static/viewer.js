@@ -449,7 +449,8 @@ function createRegionCapture(stage, container, onError) {
 
 /**
  * Wires the viewer to its DOM. onAddSelection({ text, page }) runs when the reader
- * adds selected text to the chat. Returns { open(bookId), close(), pageContext(),
+ * adds selected text to the chat; onPageChange(page) runs when the current page is
+ * known or changes. Returns { open(bookId), close(), pageContext(),
  * goToPage(page), captureRegion(), cancelCapture(), capturing }: pageContext()
  * resolves to { page, text } for the page the reader is on, or null while no book is
  * open; captureRegion() enters screenshot mode and resolves to { image, page }, or
@@ -459,6 +460,7 @@ export function createViewer(elements) {
   const {
     container, toolbar, title, emptyNote, errorBox,
     pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel, onAddSelection,
+    onPageChange,
   } = elements;
 
   const eventBus = new EventBus();
@@ -502,10 +504,12 @@ export function createViewer(elements) {
     pdfViewer.currentPageNumber = pageToRestore;
     showPage(pdfViewer.currentPageNumber);
     readerOwnsPage = true;
+    onPageChange(pdfViewer.currentPageNumber);
   });
 
   eventBus.on("pagechanging", ({ pageNumber }) => {
     showPage(pageNumber);
+    if (readerOwnsPage) onPageChange(pageNumber);
     if (readerOwnsPage && openBookId !== null) saver.save(openBookId, pageNumber);
   });
 
