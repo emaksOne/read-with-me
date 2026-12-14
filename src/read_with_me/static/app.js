@@ -1,6 +1,7 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
 
 import { errorMessage } from "./api.js";
+import { createBookmarks } from "./bookmarks.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import { createConversation } from "./conversation.js";
@@ -45,6 +46,15 @@ const viewer = createViewer({
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
   onAddSelection: (passage) => addToChat(passage),
+  onPageChange: (page) => bookmarks.setPage(page),
+});
+const bookmarks = createBookmarks({
+  control: document.getElementById("bookmark-control"),
+  section: document.getElementById("bookmarks"),
+  list: document.getElementById("bookmark-list"),
+  emptyNote: document.getElementById("bookmarks-empty"),
+  errorBox: document.getElementById("bookmarks-error"),
+  onGoToPage: (page) => viewer.goToPage(page),
 });
 createTheme({
   button: document.getElementById("toggle-theme"),
@@ -147,6 +157,7 @@ function openBook(bookId) {
   rememberOpenBook(bookId);
   screenshotButton.disabled = false;
   markOpenBook();
+  bookmarks.setBook(bookId);
   viewer.open(bookId);
   chats.open(bookId);
 }
@@ -177,6 +188,7 @@ async function deleteBook(book) {
     rememberOpenBook(null);
     screenshotButton.disabled = true;
     viewer.close();
+    bookmarks.setBook(null);
     chats.close();
   }
   await loadBooks();
