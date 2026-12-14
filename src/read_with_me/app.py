@@ -8,12 +8,12 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from read_with_me.artifacts_api import router as artifacts_router
+from read_with_me.bookmarks_api import router as bookmarks_router
 from read_with_me.books_api import router as books_router
 from read_with_me.chat_service import ChatService
 from read_with_me.chats_api import router as chats_router
 from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
-from read_with_me.bookmarks_api import router as bookmarks_router
 from read_with_me.highlights_api import router as highlights_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router

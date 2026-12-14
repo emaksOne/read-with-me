@@ -259,6 +259,12 @@ _BOOKMARK_COLUMNS = "id, book_id, page_number, name, created_at"
 _DEFAULT_BOOKMARK_NAME = re.compile(r"bookmark (\d+)")
 
 
+def _row_to_bookmark(row: Any) -> Bookmark:
+    return Bookmark(
+        id=row[0], book_id=row[1], page_number=row[2], name=row[3], created_at=row[4]
+    )
+
+
 class BookmarkPageTakenError(ValueError):
     """The page already has a bookmark."""
 
@@ -702,15 +708,7 @@ class Storage:
                 return None
             check_page(book, page_number)
             if name is None:
-                names = self._conn.execute(
-                    "SELECT name FROM bookmarks WHERE book_id = ?", (book_id,)
-                ).fetchall()
-                numbers = [
-                    int(match.group(1))
-                    for (existing,) in names
-                    if (match := _DEFAULT_BOOKMARK_NAME.fullmatch(existing))
-                ]
-                name = f"bookmark {max(numbers, default=0) + 1}"
+                name = self._next_default_bookmark_name(book_id)
             try:
                 cursor = self._conn.execute(
                     "INSERT INTO bookmarks (book_id, page_number, name) VALUES (?, ?, ?)",
@@ -724,11 +722,22 @@ class Storage:
         assert bookmark is not None
         return bookmark
 
+    def _next_default_bookmark_name(self, book_id: int) -> str:
+        rows = self._conn.execute(
+            "SELECT name FROM bookmarks WHERE book_id = ?", (book_id,)
+        ).fetchall()
+        numbers = [
+            int(match.group(1))
+            for (existing,) in rows
+            if (match := _DEFAULT_BOOKMARK_NAME.fullmatch(existing))
+        ]
+        return f"bookmark {max(numbers, default=0) + 1}"
+
     def _select_bookmark(self, bookmark_id: int | None) -> Bookmark | None:
         row = self._conn.execute(
             f"SELECT {_BOOKMARK_COLUMNS} FROM bookmarks WHERE id = ?", (bookmark_id,)
         ).fetchone()
-        return None if row is None else Bookmark(*row)
+        return None if row is None else _row_to_bookmark(row)
 
     def list_bookmarks(self, book_id: int) -> list[Bookmark] | None:
         """The book's bookmarks by page; None if there is no such book."""
@@ -740,7 +749,7 @@ class Storage:
                 "ORDER BY page_number",
                 (book_id,),
             ).fetchall()
-        return [Bookmark(*row) for row in rows]
+        return [_row_to_bookmark(row) for row in rows]
 
     def rename_bookmark(self, bookmark_id: int, name: str) -> Bookmark | None:
         """Returns the updated bookmark, or None if there is no such bookmark."""

@@ -33,6 +33,15 @@ const layout = createLayout({
   },
 });
 
+const bookmarks = createBookmarks({
+  control: document.getElementById("bookmark-control"),
+  section: document.getElementById("bookmarks"),
+  list: document.getElementById("bookmark-list"),
+  emptyNote: document.getElementById("bookmarks-empty"),
+  errorBox: document.getElementById("bookmarks-error"),
+  onGoToPage: (page) => viewer.goToPage(page), // runs on a click, after viewer exists
+});
+
 const viewer = createViewer({
   container: document.getElementById("viewer-container"),
   toolbar: document.getElementById("viewer-toolbar"),
@@ -47,14 +56,6 @@ const viewer = createViewer({
   zoomLevel: document.getElementById("zoom-level"),
   onAddSelection: (passage) => addToChat(passage),
   onPageChange: (page) => bookmarks.setPage(page),
-});
-const bookmarks = createBookmarks({
-  control: document.getElementById("bookmark-control"),
-  section: document.getElementById("bookmarks"),
-  list: document.getElementById("bookmark-list"),
-  emptyNote: document.getElementById("bookmarks-empty"),
-  errorBox: document.getElementById("bookmarks-error"),
-  onGoToPage: (page) => viewer.goToPage(page),
 });
 createTheme({
   button: document.getElementById("toggle-theme"),
