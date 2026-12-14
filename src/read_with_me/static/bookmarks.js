@@ -214,6 +214,9 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     return button;
   }
 
+  const BOOKMARK_ICON =
+    '<svg class="bookmark-icon" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z" fill="currentColor"/></svg>';
+
   function renderControl() {
     closeMenu();
     control.hidden = bookId === null || page === null;
@@ -226,14 +229,24 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
       const button = document.createElement("button");
       button.type = "button";
       button.className = "bookmark-create";
-      button.textContent = "Create a bookmark";
+      button.title = "Create a bookmark";
+      button.insertAdjacentHTML("afterbegin", BOOKMARK_ICON);
+      const text = document.createElement("span");
+      text.className = "bookmark-current-label";
+      text.textContent = "add bookmark";
+      button.append(text);
       button.addEventListener("click", () => create(page));
       control.replaceChildren(button);
     } else if (renamingId === bookmark.id) {
       control.replaceChildren(renameEditor(bookmark, "control"));
     } else {
       const button = menuButton(bookmark, "bookmark-current", "Rename or delete this bookmark");
-      button.textContent = bookmark.label;
+      const text = document.createElement("span");
+      text.className = "bookmark-current-label";
+      text.textContent = bookmark.label;
+      button.title = bookmark.label;
+      button.insertAdjacentHTML("afterbegin", BOOKMARK_ICON);
+      button.append(text);
       control.replaceChildren(button);
     }
   }

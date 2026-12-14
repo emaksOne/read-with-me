@@ -5,6 +5,7 @@
   --fg-muted: #6e6e73;
   --border: #e2e2e5;
   --accent: #0a66d8;
+  --bookmark: #1e9e4a;
   --error: #c4291c;
   --notice: #8a5a00;
   --library-width: 260px;
@@ -24,6 +25,7 @@
   --fg-muted: #98989f;
   --border: #38383c;
   --accent: #4c9bff;
+  --bookmark: #3fcf6e;
   --error: #ff6b5e;
   --notice: #e0b252;
   --pdf-page-bg: #0e0e10;
@@ -877,17 +879,27 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 .bookmark-create,
 .bookmark-current { cursor: pointer; opacity: 0.85; }
-.bookmark-create { color: var(--fg-muted); }
+.bookmark-current {
+  background: var(--bookmark);
+  border-color: var(--bookmark);
+  color: #fff;
+}
+.bookmark-current .bookmark-icon { color: #fff; }
+.bookmark-create .bookmark-icon,
+.bookmark-current .bookmark-icon { flex: none; }
+.bookmark-create,
+.bookmark-current { align-items: center; gap: 8px; padding: 5px 14px 5px 10px; font-size: 15px; border-radius: 8px; }
+.bookmark-current-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark-create:hover,
-.bookmark-current:hover { opacity: 1; border-color: var(--accent); }
+.bookmark-current:hover { opacity: 1; }
+.bookmark-create:hover { border-color: var(--accent); }
 .bookmark-current {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: block;
 }
 
-.bookmarks { margin-top: 20px; }
+#library .pane-body { display: flex; flex-direction: column; }
+/* Auto margins centre the section vertically in the space below the book list. */
+.bookmarks { margin: auto 0; padding-top: 20px; }
 .section-title {
   margin: 0 0 8px;
   font-size: 13px;
