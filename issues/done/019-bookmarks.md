@@ -1,7 +1,7 @@
 ---
 title: "Spec: Bookmarks — one named bookmark per PDF page"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
