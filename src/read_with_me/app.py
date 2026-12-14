@@ -13,6 +13,7 @@ from read_with_me.chat_service import ChatService
 from read_with_me.chats_api import router as chats_router
 from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
+from read_with_me.bookmarks_api import router as bookmarks_router
 from read_with_me.highlights_api import router as highlights_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
@@ -57,6 +58,7 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app.include_router(replies_router)
     app.include_router(artifacts_router)
     app.include_router(highlights_router)
+    app.include_router(bookmarks_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
