@@ -1,7 +1,7 @@
 ---
 title: "Translate selected text (Translate / Translate to) and a vertical selection popup"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
