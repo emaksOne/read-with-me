@@ -9,7 +9,7 @@ import {
 } from "./vendor/pdfjs/pdf_viewer.mjs";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
-import { DEFAULT_TARGET, LANGUAGES, createTranslation, sentenceAround } from "./translate.js";
+import { LANGUAGES, createTranslation, sentenceAround } from "./translate.js";
 import { isMac } from "./layout.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
 
@@ -149,8 +149,7 @@ function fixGapSelection(container) {
 
 /**
  * The popup next to a text selection, its options stacked: "Add to chat", "Highlight"
- * (which opens a color choice), "Translate" and "Translate to" (which opens a language
- * list): shown on mouseup over the text layer while text is
+ * (which opens a color choice) and "Translate to" (a dropdown of languages): shown on mouseup over the text layer while text is
  * selected, hidden once the selection clears or the reader clicks elsewhere.
  * onAdd({ text, page }) gets the passage and the page its selection starts on;
  * onHighlight(range, color) the selection's range and the chosen color;
@@ -166,38 +165,36 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
   actions.className = "selection-actions";
   const addButton = document.createElement("button");
   addButton.type = "button";
-  addButton.className = "button primary";
+  addButton.className = "menu-item";
   addButton.textContent = "Add to chat";
   const highlightButton = document.createElement("button");
   highlightButton.type = "button";
-  highlightButton.className = "button primary";
+  highlightButton.className = "menu-item";
   highlightButton.textContent = "Highlight";
-  const translateButton = document.createElement("button");
-  translateButton.type = "button";
-  translateButton.className = "button primary";
-  translateButton.textContent = "Translate";
   const translateToButton = document.createElement("button");
   translateToButton.type = "button";
-  translateToButton.className = "button primary";
+  translateToButton.className = "menu-item menu-dropdown";
   translateToButton.textContent = "Translate to";
   translateToButton.setAttribute("aria-haspopup", "true");
-  actions.append(addButton, highlightButton, translateButton, translateToButton);
+  translateToButton.setAttribute("aria-expanded", "false");
+  actions.append(addButton, highlightButton, translateToButton);
   const languages = document.createElement("div");
   languages.className = "language-list";
   languages.setAttribute("role", "group");
   languages.setAttribute("aria-label", "Translate to");
   languages.hidden = true;
+  actions.append(languages);
   for (const { code, label } of LANGUAGES) {
     const option = document.createElement("button");
     option.type = "button";
-    option.className = "button primary";
+    option.className = "menu-item";
     option.textContent = label;
     option.addEventListener("click", () => translate(code));
     languages.append(option);
   }
   const picker = createColorPicker({ onPick: (color) => highlight(color) });
   picker.element.hidden = true;
-  popup.append(actions, picker.element, languages);
+  popup.append(actions, picker.element);
   // After the viewer div: pdf.js needs that to stay the container's first child.
   container.append(popup);
   let passage = null;
@@ -212,6 +209,7 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
     actions.hidden = false;
     picker.element.hidden = true;
     languages.hidden = true;
+    translateToButton.setAttribute("aria-expanded", "false");
   }
 
   /** The selection as { text, page, range } if it starts in the text layer and stays
@@ -298,10 +296,9 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
     if (selectionRect) placePopup(container, popup, selectionRect);
   });
 
-  translateButton.addEventListener("click", () => translate(DEFAULT_TARGET));
   translateToButton.addEventListener("click", () => {
-    actions.hidden = true;
-    languages.hidden = false;
+    languages.hidden = !languages.hidden;
+    translateToButton.setAttribute("aria-expanded", String(!languages.hidden));
     if (selectionRect) placePopup(container, popup, selectionRect);
   });
 
