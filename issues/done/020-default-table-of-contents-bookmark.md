@@ -1,7 +1,7 @@
 ---
 title: "Spec: Default table-of-contents bookmark created when a book is added"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
