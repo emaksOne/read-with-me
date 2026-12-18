@@ -142,9 +142,6 @@ export function createConversation(elements) {
     noMessages.hidden = list.children.length > 0;
   }
 
-  const nearBottom = () =>
-    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
-
   function scrollToBottom() {
     scroller.scrollTop = scroller.scrollHeight;
   }
@@ -342,6 +339,8 @@ export function createConversation(elements) {
     const token = ++generation;
     const sameChat = id === chatId;
     chatId = id;
+    // Reloading the chat already shown must not move the reader's view.
+    const keptScroll = sameChat ? scroller.scrollTop : null;
     list.replaceChildren();
     // Reloading the same chat (e.g. after a reply elsewhere) keeps its chips meanwhile.
     if (!sameChat) {
@@ -377,7 +376,8 @@ export function createConversation(elements) {
       list.append(placeholder);
     }
     updateControls();
-    scrollToBottom();
+    if (keptScroll === null) scrollToBottom();
+    else scroller.scrollTop = keptScroll;
   }
 
   async function send() {
@@ -394,9 +394,10 @@ export function createConversation(elements) {
     let pendingFrame = 0;
     const renderReply = () => {
       pendingFrame = 0;
-      const follow = nearBottom();
+      // Generation never moves the view: the reader's position is put back after the re-render.
+      const kept = scroller.scrollTop;
       replyBody.innerHTML = renderMarkdown(replyText);
-      if (follow && chatId === id) scrollToBottom();
+      if (scroller.scrollTop !== kept) scroller.scrollTop = kept;
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
     streaming = { chatId: id, bubble: assistant, accepted: false };
