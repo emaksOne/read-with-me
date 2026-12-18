@@ -9,7 +9,7 @@ import {
 } from "./vendor/pdfjs/pdf_viewer.mjs";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
-import { LANGUAGES, createTranslation, sentenceAround } from "./translate.js";
+import { LANGUAGES, createTranslation, lastTarget, rememberTarget, sentenceAround } from "./translate.js";
 import { isMac } from "./layout.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
 
@@ -171,13 +171,26 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
   highlightButton.type = "button";
   highlightButton.className = "menu-item";
   highlightButton.textContent = "Highlight";
+  // "Translate to [Ukrainian ▾]": the row translates into the chosen language at once;
+  // the language button opens the list of the others.
+  const translateRow = document.createElement("div");
+  translateRow.className = "menu-row";
   const translateToButton = document.createElement("button");
   translateToButton.type = "button";
-  translateToButton.className = "menu-item menu-dropdown";
+  translateToButton.className = "menu-item";
   translateToButton.textContent = "Translate to";
-  translateToButton.setAttribute("aria-haspopup", "true");
-  translateToButton.setAttribute("aria-expanded", "false");
-  actions.append(addButton, highlightButton, translateToButton);
+  const languageButton = document.createElement("button");
+  languageButton.type = "button";
+  languageButton.className = "language-button";
+  languageButton.setAttribute("aria-haspopup", "true");
+  languageButton.setAttribute("aria-expanded", "false");
+  let targetCode = lastTarget();
+  const showTarget = () => {
+    languageButton.textContent = LANGUAGES.find((l) => l.code === targetCode).label;
+  };
+  showTarget();
+  translateRow.append(translateToButton, languageButton);
+  actions.append(addButton, highlightButton, translateRow);
   const languages = document.createElement("div");
   languages.className = "language-list";
   languages.setAttribute("role", "group");
@@ -189,7 +202,11 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
     option.type = "button";
     option.className = "menu-item";
     option.textContent = label;
-    option.addEventListener("click", () => translate(code));
+    option.addEventListener("click", () => {
+      targetCode = code;
+      rememberTarget(code);
+      translate(code);
+    });
     languages.append(option);
   }
   const picker = createColorPicker({ onPick: (color) => highlight(color) });
@@ -209,7 +226,8 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
     actions.hidden = false;
     picker.element.hidden = true;
     languages.hidden = true;
-    translateToButton.setAttribute("aria-expanded", "false");
+    languageButton.setAttribute("aria-expanded", "false");
+    showTarget();
   }
 
   /** The selection as { text, page, range } if it starts in the text layer and stays
@@ -296,9 +314,10 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
     if (selectionRect) placePopup(container, popup, selectionRect);
   });
 
-  translateToButton.addEventListener("click", () => {
+  translateToButton.addEventListener("click", () => translate(targetCode));
+  languageButton.addEventListener("click", () => {
     languages.hidden = !languages.hidden;
-    translateToButton.setAttribute("aria-expanded", String(!languages.hidden));
+    languageButton.setAttribute("aria-expanded", String(!languages.hidden));
     if (selectionRect) placePopup(container, popup, selectionRect);
   });
 

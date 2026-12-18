@@ -11,6 +11,27 @@ export const LANGUAGES = [
 ];
 export const DEFAULT_TARGET = "uk";
 
+const TARGET_KEY = "read-with-me.translate-target";
+
+/** The language last chosen for "Translate to" (Ukrainian until one is chosen). */
+export function lastTarget() {
+  try {
+    const saved = localStorage.getItem(TARGET_KEY);
+    if (LANGUAGES.some((l) => l.code === saved)) return saved;
+  } catch {
+    // Storage blocked: fall back to the default.
+  }
+  return DEFAULT_TARGET;
+}
+
+export function rememberTarget(code) {
+  try {
+    localStorage.setItem(TARGET_KEY, code);
+  } catch {
+    // Not remembering the language is not worth interrupting the reader for.
+  }
+}
+
 const CACHE_KEY = "read-with-me.translations";
 export const CACHE_SIZE = 5;
 // The sentence sent as context is cut to this many characters around the selection.
