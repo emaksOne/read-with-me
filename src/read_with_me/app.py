@@ -21,6 +21,7 @@ from read_with_me.ingestion import backfill_table_of_contents
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
+from read_with_me.translate_api import router as translate_router
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -74,6 +75,7 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app.include_router(artifacts_router)
     app.include_router(highlights_router)
     app.include_router(bookmarks_router)
+    app.include_router(translate_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

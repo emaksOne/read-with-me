@@ -183,6 +183,10 @@ class ChatService:
         return _relay(events)
 
     @property
+    def provider(self) -> ChatProvider:
+        return self._provider
+
+    @property
     def replying_chat_id(self) -> int | None:
         """The chat whose reply is in progress, or None when the app is free."""
         latest = self._latest

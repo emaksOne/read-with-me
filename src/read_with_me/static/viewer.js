@@ -9,6 +9,7 @@ import {
 } from "./vendor/pdfjs/pdf_viewer.mjs";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
+import { DEFAULT_TARGET, LANGUAGES, createTranslation, sentenceAround } from "./translate.js";
 import { isMac } from "./layout.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
 
@@ -147,14 +148,17 @@ function fixGapSelection(container) {
 }
 
 /**
- * The popup next to a text selection, with "Add to chat" and "Highlight" (which
- * opens a color choice): shown on mouseup over the text layer while text is
+ * The popup next to a text selection, its options stacked: "Add to chat", "Highlight"
+ * (which opens a color choice), "Translate" and "Translate to" (which opens a language
+ * list): shown on mouseup over the text layer while text is
  * selected, hidden once the selection clears or the reader clicks elsewhere.
  * onAdd({ text, page }) gets the passage and the page its selection starts on;
- * onHighlight(range, color) the selection's range and the chosen color.
+ * onHighlight(range, color) the selection's range and the chosen color;
+ * onTranslate({ text, range, rect, target }) the passage, its range, where the popup
+ * hung and the target language code.
  * Returns { hide() }.
  */
-function createSelectionPopup(container, onAdd, onHighlight) {
+function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
   const popup = document.createElement("div");
   popup.className = "selection-popup";
   popup.hidden = true;
@@ -168,10 +172,32 @@ function createSelectionPopup(container, onAdd, onHighlight) {
   highlightButton.type = "button";
   highlightButton.className = "button primary";
   highlightButton.textContent = "Highlight";
-  actions.append(addButton, highlightButton);
+  const translateButton = document.createElement("button");
+  translateButton.type = "button";
+  translateButton.className = "button primary";
+  translateButton.textContent = "Translate";
+  const translateToButton = document.createElement("button");
+  translateToButton.type = "button";
+  translateToButton.className = "button primary";
+  translateToButton.textContent = "Translate to";
+  translateToButton.setAttribute("aria-haspopup", "true");
+  actions.append(addButton, highlightButton, translateButton, translateToButton);
+  const languages = document.createElement("div");
+  languages.className = "language-list";
+  languages.setAttribute("role", "group");
+  languages.setAttribute("aria-label", "Translate to");
+  languages.hidden = true;
+  for (const { code, label } of LANGUAGES) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "button primary";
+    option.textContent = label;
+    option.addEventListener("click", () => translate(code));
+    languages.append(option);
+  }
   const picker = createColorPicker({ onPick: (color) => highlight(color) });
   picker.element.hidden = true;
-  popup.append(actions, picker.element);
+  popup.append(actions, picker.element, languages);
   // After the viewer div: pdf.js needs that to stay the container's first child.
   container.append(popup);
   let passage = null;
@@ -185,6 +211,7 @@ function createSelectionPopup(container, onAdd, onHighlight) {
     passage = null;
     actions.hidden = false;
     picker.element.hidden = true;
+    languages.hidden = true;
   }
 
   /** The selection as { text, page, range } if it starts in the text layer and stays
@@ -225,6 +252,13 @@ function createSelectionPopup(container, onAdd, onHighlight) {
     if (picked) onHighlight(picked.range, color);
   }
 
+  function translate(target) {
+    const picked = passage;
+    const rect = selectionRect;
+    hide();
+    if (picked) onTranslate({ text: picked.text, range: picked.range, rect, target });
+  }
+
   // The selection settles only after mouseup (a click inside it collapses it then).
   container.addEventListener("mouseup", (event) => {
     if (event.button !== 0 || popup.contains(event.target)) return;
@@ -261,6 +295,13 @@ function createSelectionPopup(container, onAdd, onHighlight) {
     actions.hidden = true;
     picker.update(lastColor());
     picker.element.hidden = false;
+    if (selectionRect) placePopup(container, popup, selectionRect);
+  });
+
+  translateButton.addEventListener("click", () => translate(DEFAULT_TARGET));
+  translateToButton.addEventListener("click", () => {
+    actions.hidden = true;
+    languages.hidden = false;
     if (selectionRect) placePopup(container, popup, selectionRect);
   });
 
@@ -477,8 +518,17 @@ export function createViewer(elements) {
   const findBar = createFindBar(stage, eventBus);
   fixGapSelection(container);
   const highlights = createHighlights({ container, onError: (message) => showError(message) });
-  const selectionPopup = createSelectionPopup(container, onAddSelection, (range, color) =>
-    highlights.add(highlights.partsOf(range), color),
+  const translation = createTranslation({ container });
+  const selectionPopup = createSelectionPopup(
+    container,
+    onAddSelection,
+    (range, color) => highlights.add(highlights.partsOf(range), color),
+    ({ text, range, rect, target }) => {
+      if (openBookId === null) return;
+      translation.translate({
+        bookId: openBookId, text, rect, target, context: sentenceAround(range, text),
+      });
+    },
   );
   const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
@@ -560,6 +610,7 @@ export function createViewer(elements) {
     if (findKey && openBookId !== null && !container.hidden) {
       event.preventDefault();
       selectionPopup.hide();
+      translation.hide();
       findBar.open();
     } else if (event.key === "Escape" && findBar.isOpen) {
       findBar.close();
@@ -582,6 +633,7 @@ export function createViewer(elements) {
   function unload() {
     readerOwnsPage = false;
     selectionPopup.hide();
+    translation.hide();
     highlights.clear();
     findBar.reset();
     regionCapture.cancel();
@@ -681,6 +733,7 @@ export function createViewer(elements) {
   function captureRegion() {
     if (!pdfViewer.pdfDocument || container.hidden) return Promise.resolve(null);
     selectionPopup.hide();
+    translation.hide();
     showError(null);
     return regionCapture.start();
   }

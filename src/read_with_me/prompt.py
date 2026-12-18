@@ -1,5 +1,7 @@
 """Prompt builder: turns the reader's question and context into provider input."""
 
+import json
+import re
 from collections.abc import Mapping, Sequence
 
 from read_with_me.ingestion import PDF_FILENAME, TEXT_FILENAME
@@ -115,3 +117,61 @@ def _shorten(text: str) -> str:
     if len(text) <= TRANSCRIPT_MAX_MESSAGE_LENGTH:
         return text
     return text[:TRANSCRIPT_MAX_MESSAGE_LENGTH].rstrip() + " […]"
+
+
+# Up to this many words (and no sentence end inside) a selection is a word or phrase.
+PHRASE_MAX_WORDS = 6
+
+LANGUAGE_NAMES = {"uk": "Ukrainian", "en": "English", "ru": "Russian"}
+
+TRANSLATE_SYSTEM_PROMPT = """\
+You translate text a reader selected in a book. The source language is whatever the text \
+is in. Reply with one JSON object and nothing else: no code fence, no commentary."""
+
+_SENTENCE_END = (".", "!", "?", "…", "。")
+
+
+def is_word_or_phrase(text: str) -> bool:
+    """Short and without a sentence end inside; a trailing mark does not count."""
+    stripped = text.strip()
+    if len(stripped.split()) > PHRASE_MAX_WORDS:
+        return False
+    inside = stripped.rstrip("".join(_SENTENCE_END) + " ")
+    # A mark ends a sentence only before a space: "3.14" and "U.S.A." do not.
+    return re.search(r"[.!?…。]\s", inside) is None
+
+
+def translate_request(text: str, context: str, target: str, is_phrase: bool) -> str:
+    language = LANGUAGE_NAMES[target]
+    if not is_phrase:
+        return (
+            f"Translate this text into {language}.\n<text>\n{text}\n</text>\n"
+            'Reply as JSON: {"translation": "<the translation>"}'
+        )
+    sentence = context or text
+    return (
+        f"Translate this word or phrase into {language}, twice.\n<text>\n{text}\n</text>\n"
+        f"It appears in this sentence:\n<sentence>\n{sentence}\n</sentence>\n"
+        'Reply as JSON: {"translation": "<the text translated on its own>", '
+        f'"in_context": "<what it means in that sentence, in {language}>"}}'
+    )
+
+
+def parse_translation(reply: str) -> tuple[str, str | None] | None:
+    """(translation, in_context) from the model's JSON reply; None if it is not usable."""
+    raw = reply.strip()
+    if raw.startswith("```"):
+        raw = raw.strip("`").removeprefix("json").strip()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    translation = data.get("translation")
+    in_context = data.get("in_context")
+    if not isinstance(translation, str) or not translation.strip():
+        return None
+    if not isinstance(in_context, str) or not in_context.strip():
+        in_context = None
+    return translation.strip(), in_context.strip() if in_context else None
