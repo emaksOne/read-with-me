@@ -75,6 +75,7 @@ def claude_options(request: ChatRequest) -> ClaudeAgentOptions:
         model=request.model,
         cwd=request.working_directory,
         resume=request.resume_session_id,
+        fork_session=request.fork_session,
         # Only these tools exist for the model...
         tools=list(request.allowed_tools),
         allowed_tools=[t for t in request.allowed_tools if t in PRE_APPROVED_TOOLS],

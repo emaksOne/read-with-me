@@ -28,9 +28,18 @@ from read_with_me.provider import (
     SessionNotFound,
     SessionStarted,
     TextDelta,
+    UserContent,
 )
 from read_with_me.screenshots import read_images
-from read_with_me.storage import Artifact, Chat, MessageStatus, Storage, check_page
+from read_with_me.storage import (
+    Artifact,
+    Book,
+    Chat,
+    Message,
+    MessageStatus,
+    Storage,
+    check_page,
+)
 
 NEW_CHAT_TITLE = "New chat"
 AUTO_TITLE_LENGTH = 40
@@ -121,37 +130,108 @@ class ChatService:
         )
         if user_message is None:
             raise ChatNotFoundError(chat_id)
+        return self._begin(chat, book, user_message, current_page, current_page_text)
+
+    def start_thread(
+        self,
+        parent_chat_id: int,
+        content: str,
+        *,
+        quote: str | None,
+        current_page: int,
+        current_page_text: str,
+    ) -> tuple[Chat, AsyncIterator[ReplyEvent]]:
+        """Starts a thread off the chat with the reader's first message (about the quote,
+        if any) and returns the thread and its reply's event stream. The thread knows
+        the chat up to its latest message, through a fork of the chat's session.
+
+        Raises as send() does, and ThreadOfThreadError if the chat is itself a thread,
+        before anything is persisted. Call it from the event loop.
+        """
+        if self.replying_chat_id is not None:
+            raise ReplyInProgressError
+        parent = self._storage.get_chat(parent_chat_id)
+        book = None if parent is None else self._storage.get_book(parent.book_id)
+        if parent is None or book is None:
+            raise ChatNotFoundError(parent_chat_id)
+        check_page(book, current_page)
+        title = auto_title(content) or auto_title(quote or "") or NEW_CHAT_TITLE
+        started = self._storage.start_thread(
+            parent_chat_id, title=title, content=content, quote=quote
+        )
+        if started is None:
+            raise ChatNotFoundError(parent_chat_id)
+        thread, user_message = started
+        events = self._begin(
+            thread, book, user_message, current_page, current_page_text,
+            fork_from=parent.session_id,
+        )
+        return thread, events
+
+    def _history(self, chat: Chat, before_message_id: int) -> list[Message]:
+        """What the chat knows before the message: for a thread, its parent's messages
+        up to the fork point, then its own."""
+        own = [
+            m for m in self._storage.list_messages(chat.id) or [] if m.id < before_message_id
+        ]
+        if chat.parent_chat_id is None:
+            return own
+        fork_point = chat.forked_after_message_id
+        inherited = [
+            m
+            for m in self._storage.list_messages(chat.parent_chat_id) or []
+            if fork_point is not None and m.id <= fork_point
+        ]
+        return inherited + own
+
+    def _begin(
+        self,
+        chat: Chat,
+        book: Book,
+        user_message: Message,
+        current_page: int,
+        current_page_text: str,
+        *,
+        fork_from: str | None = None,
+    ) -> AsyncIterator[ReplyEvent]:
+        """Starts the reply to the saved user message and returns its event stream.
+
+        fork_from: a session to start from as a copy (a new thread's parent's).
+        """
         images = read_images(self._books_dir, book.id, user_message.artifacts)
-        request = ChatRequest(
-            system_prompt=prompt.system_prompt(book.title),
-            user_content=prompt.user_content(
+
+        def content(earlier: list[Message] | None = None) -> tuple[UserContent, ...]:
+            return prompt.user_content(
                 current_page,
                 current_page_text,
-                content,
+                user_message.content,
                 artifacts=user_message.artifacts,
                 images=images,
-            ),
-            model=chat.model,
-            working_directory=book_dir(self._books_dir, book.id).resolve(),
-            allowed_tools=self._allowed_tools,
-            resume_session_id=chat.session_id,
-        )
+                earlier_messages=earlier or (),
+                thread=chat.is_thread,
+            )
 
         def in_new_session() -> ChatRequest:
             """The request again, for a new session that is told the chat so far."""
-            earlier = [m for m in self._storage.list_messages(chat_id) or [] if m.id < user_message.id]
             return replace(
                 request,
                 resume_session_id=None,
-                user_content=prompt.user_content(
-                    current_page,
-                    current_page_text,
-                    content,
-                    artifacts=user_message.artifacts,
-                    images=images,
-                    earlier_messages=earlier,
-                ),
+                fork_session=False,
+                user_content=content(self._history(chat, user_message.id)),
             )
+
+        request = ChatRequest(
+            system_prompt=prompt.system_prompt(book.title),
+            user_content=content(),
+            model=chat.model,
+            working_directory=book_dir(self._books_dir, book.id).resolve(),
+            allowed_tools=self._allowed_tools,
+            resume_session_id=chat.session_id or fork_from,
+            fork_session=chat.session_id is None and fork_from is not None,
+        )
+        # A thread with no session of its own (and none to fork) is told what it knows.
+        if chat.is_thread and request.resume_session_id is None:
+            request = in_new_session()
         events: asyncio.Queue[ReplyEvent | None] = asyncio.Queue()
         started = False
 
@@ -176,7 +256,7 @@ class ChatService:
                 )
             events.put_nowait(None)
 
-        # No await since the busy check above, so no other send can slip in between.
+        # No await since the busy check, so no other send can slip in between.
         task = asyncio.create_task(run(), name=f"reply-to-chat-{chat.id}")
         task.add_done_callback(ended)
         self._latest = _Reply(chat.id, task)

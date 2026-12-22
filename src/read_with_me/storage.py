@@ -94,6 +94,32 @@ _MIGRATIONS: tuple[str, ...] = (
     "ALTER TABLE bookmarks ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0;",
     # Whether the book has been checked for a table of contents (existing rows: not yet).
     "ALTER TABLE books ADD COLUMN toc_checked INTEGER NOT NULL DEFAULT 0;",
+    # A thread is a child chat: a side conversation that branched off its parent after
+    # the parent's message forked_after_message_id (NULL if the parent had none yet).
+    """
+    ALTER TABLE chats ADD COLUMN parent_chat_id INTEGER REFERENCES chats(id) ON DELETE CASCADE;
+    ALTER TABLE chats ADD COLUMN forked_after_message_id INTEGER;
+    CREATE INDEX chats_parent_chat_id ON chats (parent_chat_id);
+    """,
+    # chat_text artifacts quote an earlier chat message, so they have no page.
+    """
+    CREATE TABLE artifacts_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('text', 'screenshot', 'chat_text')),
+        text TEXT,
+        image_filename TEXT,
+        page_number INTEGER CHECK (page_number IS NOT NULL OR kind = 'chat_text'),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    INSERT INTO artifacts_new SELECT id, chat_id, message_id, kind, text, image_filename,
+        page_number, created_at FROM artifacts;
+    DROP TABLE artifacts;
+    ALTER TABLE artifacts_new RENAME TO artifacts;
+    CREATE INDEX artifacts_chat_id ON artifacts (chat_id);
+    CREATE INDEX artifacts_message_id ON artifacts (message_id);
+    """,
 )
 SCHEMA_VERSION = len(_MIGRATIONS)
 
@@ -110,6 +136,10 @@ def check_page(book: "Book", page: int) -> None:
 
 class ChatNotInBookError(ValueError):
     """A chat id that is not one of the book's chats; the message is fit to show the reader."""
+
+
+class ThreadOfThreadError(ValueError):
+    """Threads are one level deep; the message is fit to show the reader."""
 
 
 class EmptyMessageError(ValueError):
@@ -153,13 +183,23 @@ class Chat:
     # The provider's conversation to resume, once the chat has had a reply.
     session_id: str | None
     created_at: str
+    # A thread's main chat; None for a main chat (a chat tab).
+    parent_chat_id: int | None = None
+    # A thread knows its parent's messages up to and including this one.
+    forked_after_message_id: int | None = None
+
+    @property
+    def is_thread(self) -> bool:
+        return self.parent_chat_id is not None
 
 
-_CHAT_COLUMNS = "id, book_id, title, model, session_id, created_at"
+_CHAT_COLUMNS = (
+    "id, book_id, title, model, session_id, created_at, parent_chat_id, forked_after_message_id"
+)
 
 
 def _row_to_chat(row: Any) -> Chat:
-    id_, book_id, title, model, session_id, created_at = row
+    id_, book_id, title, model, session_id, created_at, parent_chat_id, forked_after = row
     return Chat(
         id=id_,
         book_id=book_id,
@@ -167,10 +207,14 @@ def _row_to_chat(row: Any) -> Chat:
         model=cast(Model, model),
         session_id=session_id,
         created_at=created_at,
+        parent_chat_id=parent_chat_id,
+        forked_after_message_id=forked_after,
     )
 
 
-ArtifactKind = Literal["text", "screenshot"]
+# text: a passage from the book; screenshot: a region of a page; chat_text: a passage
+# quoted from an earlier chat message (no page).
+ArtifactKind = Literal["text", "screenshot", "chat_text"]
 
 
 @dataclass(frozen=True)
@@ -186,7 +230,8 @@ class Artifact:
     text: str | None
     # A screenshot artifact's image file, in its book's screenshots folder.
     image_filename: str | None
-    page_number: int
+    # None only for a chat_text artifact.
+    page_number: int | None
     created_at: str
 
 
@@ -405,6 +450,8 @@ class Storage:
                     chat = self._select_chat(active_chat_id)
                     if chat is None or chat.book_id != book_id:
                         raise ChatNotInBookError("That chat does not belong to this book.")
+                    if chat.is_thread:
+                        raise ChatNotInBookError("A thread cannot be a chat tab.")
                 self._conn.execute(
                     "UPDATE books SET active_chat_id = ? WHERE id = ?", (active_chat_id, book_id)
                 )
@@ -443,14 +490,65 @@ class Storage:
         return None if row is None else _row_to_chat(row)
 
     def list_chats(self, book_id: int) -> list[Chat] | None:
-        """The book's chats, oldest first, or None if there is no such book."""
+        """The book's main chats (not threads), oldest first, or None if there is no such book."""
         with self._lock:
             if self._select_book(book_id) is None:
                 return None
             rows = self._conn.execute(
-                f"SELECT {_CHAT_COLUMNS} FROM chats WHERE book_id = ? ORDER BY id", (book_id,)
+                f"SELECT {_CHAT_COLUMNS} FROM chats WHERE book_id = ? "
+                "AND parent_chat_id IS NULL ORDER BY id",
+                (book_id,),
             ).fetchall()
         return [_row_to_chat(row) for row in rows]
+
+    def list_threads(self, chat_id: int) -> list[Chat] | None:
+        """The chat's threads, newest first, or None if there is no such chat."""
+        with self._lock:
+            if self._select_chat(chat_id) is None:
+                return None
+            rows = self._conn.execute(
+                f"SELECT {_CHAT_COLUMNS} FROM chats WHERE parent_chat_id = ? ORDER BY id DESC",
+                (chat_id,),
+            ).fetchall()
+        return [_row_to_chat(row) for row in rows]
+
+    def start_thread(
+        self, parent_chat_id: int, *, title: str, content: str, quote: str | None
+    ) -> tuple[Chat, Message] | None:
+        """Creates a thread off the chat, forked after its latest message, with the
+        reader's first message (and the quote, as a chat_text artifact, attached to it).
+        Returns both, or None if there is no such chat; all or nothing.
+
+        Raises ThreadOfThreadError if the chat is itself a thread, and EmptyMessageError
+        if there is neither content nor a quote.
+        """
+        with self._lock, self._conn:
+            parent = self._select_chat(parent_chat_id)
+            if parent is None:
+                return None
+            if parent.is_thread:
+                raise ThreadOfThreadError("A thread cannot have threads of its own.")
+            if not content and not quote:
+                raise EmptyMessageError("Type a question or quote a passage.")
+            (forked_after,) = self._conn.execute(
+                "SELECT MAX(id) FROM messages WHERE chat_id = ?", (parent_chat_id,)
+            ).fetchone()
+            cursor = self._conn.execute(
+                "INSERT INTO chats (book_id, title, model, parent_chat_id, "
+                "forked_after_message_id) VALUES (?, ?, ?, ?, ?)",
+                (parent.book_id, title, parent.model, parent_chat_id, forked_after),
+            )
+            thread = self._select_chat(cursor.lastrowid)
+            assert thread is not None
+            message = self._insert_message(thread.id, "user", content, "complete", None)
+            if quote:
+                self._conn.execute(
+                    "INSERT INTO artifacts (chat_id, message_id, kind, text) "
+                    "VALUES (?, ?, 'chat_text', ?)",
+                    (thread.id, message.id, quote),
+                )
+            artifacts = self._select_message_artifacts(thread.id).get(message.id, [])
+        return thread, replace(message, artifacts=tuple(artifacts))
 
     def update_chat(
         self, chat_id: int, *, title: str | None = None, model: Model | None = None
@@ -572,6 +670,11 @@ class Storage:
         such chat. Raises PageOutOfRangeError if the chat's book has no such page."""
         return self._add_artifact(chat_id, "text", page_number, text=text)
 
+    def add_chat_text_artifact(self, chat_id: int, text: str) -> Artifact | None:
+        """Adds a pending passage quoted from the chat. Returns it, or None if there is
+        no such chat."""
+        return self._add_artifact(chat_id, "chat_text", None, text=text)
+
     def add_screenshot_artifact(
         self, chat_id: int, image_filename: str, page_number: int
     ) -> Artifact | None:
@@ -586,7 +689,7 @@ class Storage:
         self,
         chat_id: int,
         kind: ArtifactKind,
-        page_number: int,
+        page_number: int | None,
         *,
         text: str | None = None,
         image_filename: str | None = None,
@@ -597,7 +700,8 @@ class Storage:
                 return None
             book = self._select_book(chat.book_id)
             assert book is not None
-            check_page(book, page_number)
+            if page_number is not None:
+                check_page(book, page_number)
             cursor = self._conn.execute(
                 "INSERT INTO artifacts (chat_id, kind, text, image_filename, page_number) "
                 "VALUES (?, ?, ?, ?, ?)",
@@ -637,13 +741,14 @@ class Storage:
         return None if row is None else ArtifactImage(book_id=row[0], filename=row[1])
 
     def list_chat_images(self, chat_id: int) -> list[ArtifactImage]:
-        """Where the images of all the chat's screenshot artifacts are."""
+        """Where the images of all the chat's (and its threads') screenshot artifacts are."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT chats.book_id, artifacts.image_filename FROM artifacts "
                 "JOIN chats ON chats.id = artifacts.chat_id "
-                "WHERE artifacts.chat_id = ? AND artifacts.image_filename IS NOT NULL",
-                (chat_id,),
+                "WHERE (chats.id = ? OR chats.parent_chat_id = ?) "
+                "AND artifacts.image_filename IS NOT NULL",
+                (chat_id, chat_id),
             ).fetchall()
         return [ArtifactImage(book_id=book_id, filename=filename) for book_id, filename in rows]
 

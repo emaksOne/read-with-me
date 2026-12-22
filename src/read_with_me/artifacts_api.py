@@ -6,12 +6,19 @@ to that message and can no longer be deleted.
 """
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 from starlette.datastructures import UploadFile
 
 from read_with_me import screenshots
@@ -35,7 +42,8 @@ class ArtifactOut(BaseModel):
     message_id: int | None
     kind: ArtifactKind
     text: str | None
-    page: int
+    # None for a chat_text artifact: it is quoted from the chat, not a page.
+    page: int | None
     created_at: str
 
     @classmethod
@@ -52,11 +60,23 @@ class ArtifactOut(BaseModel):
 
 
 class TextArtifactIn(BaseModel):
+    """A passage from the book (kind text, with its page) or quoted from the chat
+    (kind chat_text, with no page)."""
+
+    kind: Literal["text", "chat_text"] = "text"
     text: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_ARTIFACT_TEXT_LENGTH),
     ]
-    page: Annotated[int, Field(ge=1)]
+    page: Annotated[int, Field(ge=1)] | None = None
+
+    @model_validator(mode="after")
+    def _page_matches_kind(self) -> "TextArtifactIn":
+        if self.kind == "text" and self.page is None:
+            raise ValueError("Give the page the passage is from.")
+        if self.kind == "chat_text" and self.page is not None:
+            raise ValueError("A passage quoted from the chat has no page.")
+        return self
 
 
 _PAGE = TypeAdapter(Annotated[int, Field(ge=1)])
@@ -82,7 +102,7 @@ def _unprocessable(detail: Any) -> HTTPException:
 
 @router.post("/chats/{chat_id}/artifacts", status_code=status.HTTP_201_CREATED)
 async def create_artifact(request: Request, chat_id: int) -> ArtifactOut:
-    """A text artifact as JSON ({text, page}), or a screenshot as multipart form data
+    """A text artifact as JSON ({text, page}, or {kind: "chat_text", text}), or a screenshot as multipart form data
     (image: a PNG file, page)."""
     content_type = request.headers.get("content-type", "")
     try:
@@ -95,9 +115,15 @@ async def create_artifact(request: Request, chat_id: int) -> ArtifactOut:
                 raise _unprocessable(
                     error.errors(include_url=False, include_context=False)
                 ) from None
-            created = await run_in_threadpool(
-                _storage(request).add_text_artifact, chat_id, text.text, text.page
-            )
+            storage = _storage(request)
+            if text.page is None:
+                created = await run_in_threadpool(
+                    storage.add_chat_text_artifact, chat_id, text.text
+                )
+            else:
+                created = await run_in_threadpool(
+                    storage.add_text_artifact, chat_id, text.text, text.page
+                )
     except (PageOutOfRangeError, InvalidScreenshotError) as error:
         raise _unprocessable(str(error)) from None
     if created is None:

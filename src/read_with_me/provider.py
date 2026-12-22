@@ -35,6 +35,8 @@ class ChatRequest:
     working_directory: Path
     allowed_tools: tuple[str, ...]
     resume_session_id: str | None = None
+    # Resume a copy of resume_session_id under a new id, leaving that session as it was.
+    fork_session: bool = False
 
 
 @dataclass(frozen=True)

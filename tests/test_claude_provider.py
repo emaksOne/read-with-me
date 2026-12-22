@@ -2,6 +2,7 @@
 and opt-in live tests."""
 
 import asyncio
+from dataclasses import replace
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,15 @@ def test_shell_and_write_tools_are_disallowed(tmp_path: Path) -> None:
 
     for tool in ("Bash", "Write", "Edit", "NotebookEdit"):
         assert tool in options.disallowed_tools
+
+
+def test_a_forked_request_resumes_a_copy_of_the_session(tmp_path: Path) -> None:
+    plain = claude_options(request(tmp_path))
+    forked = claude_options(replace(request(tmp_path), fork_session=True))
+
+    assert plain.fork_session is False
+    assert forked.resume == "session-1"
+    assert forked.fork_session is True
 
 
 def test_claude_runs_in_the_book_folder_with_the_subscription_login(tmp_path: Path) -> None:

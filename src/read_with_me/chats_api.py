@@ -1,7 +1,8 @@
 """HTTP routes for chats: each chat belongs to one book."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -10,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from read_with_me import screenshots
-from read_with_me.artifacts_api import ArtifactOut
+from read_with_me.artifacts_api import MAX_ARTIFACT_TEXT_LENGTH, ArtifactOut
 from read_with_me.chat_service import (
     NEW_CHAT_TITLE,
     ChatNotFoundError,
@@ -29,6 +30,7 @@ from read_with_me.storage import (
     PageOutOfRangeError,
     Role,
     Storage,
+    ThreadOfThreadError,
 )
 
 router = APIRouter(prefix="/api")
@@ -171,31 +173,100 @@ def _sse(event: ReplyEvent) -> str:
     return f"event: {name}\ndata: {json.dumps(data)}\n\n"
 
 
-@router.post("/chats/{chat_id}/messages")
-async def send_message(request: Request, chat_id: int, message: MessageIn) -> StreamingResponse:
-    """Sends the reader's message; the reply streams back as Server-Sent Events:
-    text, session, then done, error or stopped. Refused with 409 while any reply is in progress."""
-    service: ChatService = request.app.state.chat_service
-    try:
-        events = service.send(
-            chat_id,
-            message.content,
-            current_page=message.current_page,
-            current_page_text=message.current_page_text,
-        )
-    except ReplyInProgressError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Another reply is in progress. Wait for it or stop it."
-        ) from None
-    except ChatNotFoundError:
-        raise _chat_not_found() from None
-    except (PageOutOfRangeError, EmptyMessageError) as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
-
+def _stream(events: AsyncIterator[ReplyEvent], first: str = "") -> StreamingResponse:
     async def body() -> AsyncIterator[str]:
+        if first:
+            yield first
         async for event in events:
             yield _sse(event)
 
     return StreamingResponse(
         body(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
     )
+
+
+@contextmanager
+def _refusals() -> Iterator[None]:
+    """Turns the reasons a message is refused before it is saved into HTTP errors."""
+    try:
+        yield
+    except ReplyInProgressError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Another reply is in progress. Wait for it or stop it."
+        ) from None
+    except ChatNotFoundError:
+        raise _chat_not_found() from None
+    except (PageOutOfRangeError, EmptyMessageError, ThreadOfThreadError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+
+
+@router.post("/chats/{chat_id}/messages")
+async def send_message(request: Request, chat_id: int, message: MessageIn) -> StreamingResponse:
+    """Sends the reader's message; the reply streams back as Server-Sent Events:
+    text, session, then done, error or stopped. Refused with 409 while any reply is in progress."""
+    service: ChatService = request.app.state.chat_service
+    with _refusals():
+        events = service.send(
+            chat_id,
+            message.content,
+            current_page=message.current_page,
+            current_page_text=message.current_page_text,
+        )
+    return _stream(events)
+
+
+class ThreadOut(BaseModel):
+    id: int
+    parent_chat_id: int
+    title: str
+    created_at: str
+
+    @classmethod
+    def of(cls, chat: Chat) -> "ThreadOut":
+        assert chat.parent_chat_id is not None
+        return cls(
+            id=chat.id,
+            parent_chat_id=chat.parent_chat_id,
+            title=chat.title,
+            created_at=chat.created_at,
+        )
+
+
+class ThreadIn(MessageIn):
+    # The passage from the chat the quick question is about; may be left out.
+    quote: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, min_length=1, max_length=MAX_ARTIFACT_TEXT_LENGTH
+            ),
+        ]
+        | None
+    ) = None
+
+
+@router.get("/chats/{chat_id}/threads")
+def list_threads(request: Request, chat_id: int) -> list[ThreadOut]:
+    """The chat's threads, newest first."""
+    threads = _storage(request).list_threads(chat_id)
+    if threads is None:
+        raise _chat_not_found()
+    return [ThreadOut.of(thread) for thread in threads]
+
+
+@router.post("/chats/{chat_id}/threads")
+async def start_thread(request: Request, chat_id: int, message: ThreadIn) -> StreamingResponse:
+    """Starts a thread off the chat with its first message. Streams as send_message
+    does, after a first "thread" event with the new thread (as listed). Its follow-ups,
+    stop and deletion use the chat routes with the thread's id."""
+    service: ChatService = request.app.state.chat_service
+    with _refusals():
+        thread, events = service.start_thread(
+            chat_id,
+            message.content,
+            quote=message.quote,
+            current_page=message.current_page,
+            current_page_text=message.current_page_text,
+        )
+    first = f"event: thread\ndata: {ThreadOut.of(thread).model_dump_json()}\n\n"
+    return _stream(events, first)

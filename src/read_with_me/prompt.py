@@ -15,6 +15,14 @@ TRANSCRIPT_MAX_MESSAGE_LENGTH = 2000
 
 # Stands in for the question when the reader sent only artifacts.
 NO_QUESTION = "Explain what I selected."
+NO_THREAD_QUESTION = "Explain this passage: what does it mean?"
+
+# Starts every message in a thread: a side conversation branched off the main chat.
+THREAD_INSTRUCTION = (
+    "This is a quick side question, asked in a separate thread about something from "
+    "earlier in our conversation. Answer briefly and to the point: a few sentences, "
+    "unless more is truly needed."
+)
 
 
 def system_prompt(book_title: str) -> str:
@@ -44,11 +52,12 @@ def user_content(
     artifacts: Sequence[Artifact] = (),
     images: Mapping[int, bytes] | None = None,
     earlier_messages: Sequence[Message] = (),
+    thread: bool = False,
 ) -> tuple[UserContent, ...]:
     """The new message: the current page, the reader's artifacts in order, then the
     question. images holds each screenshot artifact's PNG by artifact id; one missing
     there is mentioned instead of shown. With earlier_messages, a transcript of them
-    comes first."""
+    comes first. In a thread, the thread instruction comes before the question."""
     page_text = current_page_text.strip() or "(This page has no text layer.)"
     parts: list[UserContent] = [
         TextPart(
@@ -57,6 +66,7 @@ def user_content(
         )
     ]
     picked: list[UserContent] = []
+    from_chat = [quote(a) for a in artifacts if a.kind == "chat_text" and a.text]
     for artifact in artifacts:
         if artifact.kind == "text" and artifact.text:
             picked.append(TextPart(quote(artifact)))
@@ -71,14 +81,20 @@ def user_content(
     if picked:
         parts.append(TextPart("I selected these from the book:"))
         parts.extend(picked)
-    parts.append(TextPart(question or NO_QUESTION))
+    if from_chat:
+        parts.append(TextPart("I quoted this from earlier in our conversation:"))
+        parts.extend(TextPart(q) for q in from_chat)
+    if thread:
+        parts.append(TextPart(THREAD_INSTRUCTION))
+    parts.append(TextPart(question or (NO_THREAD_QUESTION if thread else NO_QUESTION)))
     history = transcript(earlier_messages)
     return (TextPart(history), *parts) if history else tuple(parts)
 
 
 def quote(artifact: Artifact) -> str:
-    """A text artifact as a quoted block labeled with its page."""
-    return f'<quote page="{artifact.page_number}">\n{artifact.text}\n</quote>'
+    """A text artifact as a quoted block labeled with its page, or as from the chat."""
+    source = 'from="chat"' if artifact.kind == "chat_text" else f'page="{artifact.page_number}"'
+    return f"<quote {source}>\n{artifact.text}\n</quote>"
 
 
 def transcript(messages: Sequence[Message]) -> str:
@@ -110,6 +126,8 @@ def _transcript_artifact(artifact: Artifact) -> str:
     if artifact.kind == "screenshot":
         return f"(Showing a screenshot of p. {artifact.page_number}; the image is not repeated here.)"
     text = " ".join((artifact.text or "").split())
+    if artifact.kind == "chat_text":
+        return f'(Quoting earlier in the chat: "{_shorten(text)}")'
     return f'(Quoting p. {artifact.page_number}: "{_shorten(text)}")'
 
 
