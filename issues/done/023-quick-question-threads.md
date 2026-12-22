@@ -1,7 +1,7 @@
 ---
 title: "Select text in the chat: Add to chat, Quick question threads"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
