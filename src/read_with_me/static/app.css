@@ -604,6 +604,131 @@ body.resizing .viewer-container { pointer-events: none; }
 @media (hover: none) { .chat-tab-delete { opacity: 1; } }
 .chat-tab-delete:hover { color: var(--error); background: var(--bg-pane); }
 
+/* The Threads dropdown, below the chat tabs once the chat has a quick question thread. */
+.thread-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.thread-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.thread-menu-button:hover { border-color: var(--accent); }
+.thread-menu-button::after { content: "▾"; color: var(--fg-muted); }
+.thread-menu-button[aria-expanded="true"]::after { content: "▴"; }
+.thread-menu-label { color: var(--fg-muted); flex: none; }
+.thread-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.thread-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 12px;
+  z-index: 12;
+  width: min(320px, calc(100% - 24px));
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+.thread-menu-entry { display: flex; align-items: center; border-radius: 4px; }
+.thread-menu-entry:hover { background: rgb(127 127 127 / 0.15); }
+.thread-menu-entry.current .thread-menu-pick { color: var(--accent); font-weight: 600; }
+.thread-menu-pick {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.thread-menu-delete {
+  flex: none;
+  margin-right: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.thread-menu-delete:hover { color: var(--error); background: var(--bg-pane); }
+.thread-error { margin: 0; font-size: 12px; }
+
+/* A quick question thread, floating over the chat panel. Resizable, not draggable. */
+.thread-popup {
+  position: absolute;
+  top: 112px;
+  left: 12px;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: calc(100% - 24px);
+  height: min(60%, 560px);
+  min-width: 240px;
+  min-height: 220px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 124px);
+  padding: 10px 12px 12px;
+  overflow: hidden;
+  resize: both;
+  background: var(--bg-pane);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+}
+.thread-popup-header { display: flex; align-items: center; gap: 8px; }
+.thread-popup-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-popup .composer-input { min-height: 44px; }
+
+/* "Quick question" is unavailable while a reply is in progress: why, under it. */
+.selection-note {
+  max-width: 200px;
+  margin: 0 10px 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: normal;
+}
+.selection-popup .menu-item:disabled { color: var(--fg-muted); cursor: default; background: none; }
+.chat .selection-popup,
+.chat .translate-popup { z-index: 14; }
+
 /* The chat body doesn't scroll as a whole: only the messages do, above the composer. */
 .chat-body {
   display: flex;
@@ -836,6 +961,7 @@ body.resizing .viewer-container { pointer-events: none; }
   cursor: pointer;
 }
 .quote-page:hover { text-decoration: underline; }
+.quote-source { color: var(--fg-muted); font-size: 12px; }
 .quote-text { max-height: 12em; overflow-y: auto; }
 
 .composer-actions {

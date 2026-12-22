@@ -4,6 +4,9 @@
 // disabled everywhere (also after a reload) and the replying chat offers Stop.
 // Passages and screenshots the reader adds from the book wait as chips in the composer
 // (kept on the server, per chat) until the next message takes them along.
+// The same module drives a quick question thread's popup: its conversation can start as
+// a draft (a passage quoted from the main chat, kept only here) that becomes a thread
+// when its first message is sent.
 
 import { errorMessage } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
@@ -38,6 +41,72 @@ function errorNote({ kind, message, reset_at }) {
 const describe = (error) =>
   error instanceof TypeError ? "the app is not reachable." : error.message;
 
+/**
+ * The reply in progress anywhere in the app, shared by the conversations on this page
+ * (the main chat and a thread's popup). It is polled from GET /api/status, and set
+ * first-hand when a conversation of this page starts or ends a reply. Listeners get
+ * (before, next, polled).
+ */
+const replyStatus = {
+  current: IDLE,
+  // Bumped whenever this page learns the status first-hand, so a poll already in flight
+  // cannot bring back what it knew before.
+  epoch: 0,
+  // Conversations streaming a reply of this page's, accepted by the server or not yet.
+  streams: new Set(),
+  listeners: new Set(),
+  polling: false,
+  timer: 0,
+
+  notify(before, polled) {
+    for (const listener of this.listeners) listener(before, this.current, polled);
+  },
+
+  set(next) {
+    const before = this.current;
+    this.current = next;
+    this.epoch++;
+    this.notify(before, false);
+  },
+
+  async poll() {
+    if (this.polling) return;
+    this.polling = true;
+    const epoch = this.epoch;
+    let next;
+    try {
+      const response = await fetch("/api/status");
+      if (!response.ok) return;
+      next = await response.json();
+    } catch {
+      return; // offline: keep the last known status and try again on the next tick
+    } finally {
+      this.polling = false;
+    }
+    if (epoch !== this.epoch) return;
+    const before = this.current;
+    this.current = next;
+    this.notify(before, true);
+  },
+
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.poll(), STATUS_POLL_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) this.poll();
+    });
+    this.poll();
+  },
+};
+
+/** Whether a reply is in progress anywhere in the app, as far as this page knows. */
+export const replyInProgress = () => replyStatus.current.replying || replyStatus.streams.size > 0;
+
+/** Runs listener() whenever replyInProgress() may have changed. */
+export function onReplyStatus(listener) {
+  replyStatus.listeners.add(() => listener());
+}
+
 /** Yields { event, data } for each Server-Sent Event in a fetch response body. */
 async function* readEvents(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -63,8 +132,12 @@ async function* readEvents(response) {
 
 const imageUrl = (artifact) => `/api/artifacts/${artifact.id}/image`;
 const isScreenshot = (artifact) => artifact.kind === "screenshot";
+const isChatText = (artifact) => artifact.kind === "chat_text";
+const FROM_CHAT = "from chat";
 const describeArtifact = (artifact) =>
-  `${isScreenshot(artifact) ? "screenshot" : "passage"} from page ${artifact.page}`;
+  isChatText(artifact)
+    ? "passage from the chat"
+    : `${isScreenshot(artifact) ? "screenshot" : "passage"} from page ${artifact.page}`;
 
 /** A screenshot's thumbnail image. */
 function thumbnail(artifact, className) {
@@ -86,9 +159,12 @@ function chipText(text) {
  * Wires the conversation to its DOM. getPageContext() resolves to { page, text } for
  * the page the reader is on; onSent(chatId) runs once the server accepted a message
  * (it may have renamed the chat), also when the message was sent from another tab;
- * onJumpToPage(page) runs when the reader clicks a sent artifact's page number.
- * imageDialog shows a sent screenshot larger. Returns { show(chatId | null),
- * addArtifact(chatId, { text, page } | { image: Blob, page }) }.
+ * onJumpToPage(page) runs when the reader clicks a sent artifact's page number;
+ * onThreadStarted(thread) runs when a draft's first message started a thread.
+ * imageDialog shows a sent screenshot larger; noMessages is optional. Returns
+ * { show(chatId | null), startDraft(parentChatId, quote), addArtifact(chatId,
+ * { text, page } | { image: Blob, page } | { kind: "chat_text", text }), get chatId,
+ * get isDraft }.
  */
 export function createConversation(elements) {
   const {
@@ -104,12 +180,16 @@ export function createConversation(elements) {
     getPageContext,
     onSent,
     onJumpToPage,
+    onThreadStarted = () => {},
     imageDialog,
   } = elements;
   const dialogImage = imageDialog.querySelector("img");
   const dialogCaption = imageDialog.querySelector(".image-dialog-caption");
 
   let chatId = null;
+  // While a thread is only a draft: { parentId }. chatId is null meanwhile, and the
+  // quoted passage is the one pending artifact, kept here ({ local: true }).
+  let draft = null;
   // Bumped by show(), so a history that arrives for a chat no longer shown is dropped.
   let generation = 0;
   // The shown chat's pending artifacts, and the load of them (with its messages) by show().
@@ -121,11 +201,7 @@ export function createConversation(elements) {
   // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
   // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
   let streaming = null;
-  // The reply in progress anywhere in the app, as GET /api/status last reported it.
-  let remote = IDLE;
-  // Bumped whenever this tab learns the status first-hand, so a poll already in flight
-  // cannot bring back what it knew before.
-  let statusEpoch = 0;
+  const remote = () => replyStatus.current;
 
   function showError(message) {
     errorBox.textContent = message;
@@ -135,11 +211,19 @@ export function createConversation(elements) {
   function updateControls() {
     const stoppable =
       chatId !== null &&
-      (streaming ? streaming.accepted && streaming.chatId === chatId : remote.chat_id === chatId);
-    sendButton.disabled = chatId === null || streaming !== null || remote.replying;
+      (streaming ? streaming.accepted && streaming.chatId === chatId : remote().chat_id === chatId);
+    sendButton.disabled = (chatId === null && draft === null) || replyInProgress();
     sendButton.hidden = stoppable;
     stopButton.hidden = !stoppable;
-    noMessages.hidden = list.children.length > 0;
+    if (noMessages) noMessages.hidden = list.children.length > 0;
+  }
+
+  /** Marks this conversation as streaming a reply (or no longer), for every conversation. */
+  function setStreaming(next) {
+    streaming = next;
+    if (next) replyStatus.streams.add(api);
+    else replyStatus.streams.delete(api);
+    replyStatus.notify(replyStatus.current, false);
   }
 
   function scrollToBottom() {
@@ -180,11 +264,19 @@ export function createConversation(elements) {
     return figure;
   }
 
+  /** Where a passage was quoted from, in its chip: "from chat" for the chat. */
+  function fromChatLabel() {
+    const label = document.createElement("span");
+    label.className = "quote-source";
+    label.textContent = FROM_CHAT;
+    return label;
+  }
+
   /** A sent passage: a quote block whose page number jumps the viewer there. */
   function quoteBlock(artifact) {
     const quote = document.createElement("blockquote");
     quote.className = "message-quote";
-    const page = pageLink(artifact);
+    const page = isChatText(artifact) ? fromChatLabel() : pageLink(artifact);
     const text = document.createElement("div");
     text.className = "quote-text";
     text.textContent = artifact.text ?? "";
@@ -221,7 +313,7 @@ export function createConversation(elements) {
         chip.className = "artifact-chip";
         const page = document.createElement("span");
         page.className = "artifact-page";
-        page.textContent = `p. ${artifact.page}`;
+        page.textContent = isChatText(artifact) ? FROM_CHAT : `p. ${artifact.page}`;
         let content;
         if (isScreenshot(artifact)) {
           chip.classList.add("screenshot");
@@ -247,6 +339,12 @@ export function createConversation(elements) {
   }
 
   async function removeArtifact(artifact) {
+    if (artifact.local) {
+      pending = pending.filter((a) => a !== artifact);
+      renderChips();
+      input.focus();
+      return;
+    }
     const id = chatId;
     showError("");
     let response;
@@ -270,10 +368,11 @@ export function createConversation(elements) {
 
   /**
    * Adds a passage ({ text, page }) or a screenshot ({ image: PNG Blob, page }) from
-   * the book to the chat's pending artifacts, then focuses the input. The chat should
-   * be the shown one (or about to be: show() was called).
+   * the book, or a passage quoted from the chat ({ kind: "chat_text", text }), to the
+   * chat's pending artifacts, then focuses the input. The chat should be the shown one
+   * (or about to be: show() was called).
    */
-  async function addArtifact(id, { text, image, page }) {
+  async function addArtifact(id, { text, image, page, kind }) {
     // A show() in flight would otherwise replace the chips with a list fetched too early.
     await loading;
     await sending;
@@ -289,7 +388,7 @@ export function createConversation(elements) {
       request = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, page }),
+        body: JSON.stringify(kind === "chat_text" ? { kind, text } : { text, page }),
       };
     }
     try {
@@ -325,8 +424,23 @@ export function createConversation(elements) {
   }
 
   function show(id) {
+    draft = null;
     loading = load(id);
     return loading;
+  }
+
+  /**
+   * Shows a new, empty thread off the chat: nothing is saved until its first message is
+   * sent, with the quoted passage as its one chip.
+   */
+  function startDraft(parentId, quote) {
+    show(null);
+    draft = { parentId };
+    pending = [{ id: "draft", kind: "chat_text", text: quote, local: true }];
+    renderChips();
+    updateControls();
+    input.value = "";
+    input.focus();
   }
 
   async function getJson(url) {
@@ -368,7 +482,7 @@ export function createConversation(elements) {
     list.replaceChildren(...messages.map(renderMessage));
     if (streaming?.chatId === id) {
       list.append(streaming.bubble);
-    } else if (remote.chat_id === id) {
+    } else if (remote().chat_id === id) {
       // Another tab (or this one before a reload) is streaming here: its text is not
       // ours to show, so a placeholder stands in until it is saved.
       const placeholder = bubble("assistant", "");
@@ -382,8 +496,10 @@ export function createConversation(elements) {
 
   async function send() {
     const content = input.value.trim();
-    if ((!content && pending.length === 0) || chatId === null || streaming !== null) return;
-    const id = chatId;
+    if ((!content && pending.length === 0) || (chatId === null && draft === null)) return;
+    if (streaming !== null) return;
+    let id = chatId;
+    const sentDraft = draft;
     // The server attaches all of the chat's pending artifacts: these, as shown now.
     const sent = pending;
     const assistant = bubble("assistant", "");
@@ -400,7 +516,7 @@ export function createConversation(elements) {
       if (scroller.scrollTop !== kept) scroller.scrollTop = kept;
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
-    streaming = { chatId: id, bubble: assistant, accepted: false };
+    setStreaming({ chatId: id, bubble: assistant, accepted: false });
     let settleSending;
     sending = new Promise((resolve) => {
       settleSending = resolve;
@@ -410,40 +526,53 @@ export function createConversation(elements) {
     const context = await getPageContext();
     if (!context) {
       settleSending();
-      streaming = null;
-      updateControls();
+      setStreaming(null);
       showError("Wait for the book to open, then try again.");
       return;
     }
 
+    const message = { content, current_page: context.page, current_page_text: context.text };
     let response;
+    let events;
     try {
-      response = await fetch(`/api/chats/${id}/messages`, {
+      const url = sentDraft
+        ? `/api/chats/${sentDraft.parentId}/threads`
+        : `/api/chats/${id}/messages`;
+      const body = sentDraft ? { ...message, quote: sent[0]?.text ?? null } : message;
+      response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content,
-          current_page: context.page,
-          current_page_text: context.text,
-        }),
+        body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error(await errorMessage(response));
+      events = readEvents(response);
+      if (sentDraft) {
+        // The thread comes first: from now on this is its conversation.
+        const first = await events.next();
+        if (first.done || first.value.event !== "thread") throw new Error("the reply was cut off.");
+        const thread = first.value.data;
+        id = thread.id;
+        streaming.chatId = id;
+        if (draft === sentDraft) {
+          draft = null;
+          chatId = id;
+        }
+        onThreadStarted(thread);
+      }
     } catch (error) {
       settleSending();
-      streaming = null;
-      updateControls();
-      if (chatId === id) {
+      setStreaming(null);
+      if (chatId === id && draft === sentDraft) {
         showError(`Could not send the message: ${describe(error)}`);
       }
       // A 409 means another tab's reply is in progress: learn about it now.
-      pollStatus();
+      replyStatus.poll();
       return;
     }
 
     // Accepted: the message is saved, so it leaves the composer.
     streaming.accepted = true;
-    remote = { replying: true, chat_id: id };
-    statusEpoch++;
+    replyStatus.set({ replying: true, chat_id: id });
     input.value = "";
     if (chatId === id) {
       pending = [];
@@ -458,7 +587,7 @@ export function createConversation(elements) {
 
     let finished = false;
     try {
-      for await (const { event, data } of readEvents(response)) {
+      for await (const { event, data } of events) {
         if (event === "text") {
           replyText += data.text;
           pendingFrame ||= requestAnimationFrame(renderReply);
@@ -482,13 +611,9 @@ export function createConversation(elements) {
         renderReply();
       }
       assistant.classList.remove("streaming");
-      streaming = null;
+      setStreaming(null);
       // The stream ends only once the reply is saved, so the app is free again.
-      if (remote.chat_id === id) {
-        remote = IDLE;
-        statusEpoch++;
-      }
-      updateControls();
+      if (remote().chat_id === id) replyStatus.set(IDLE);
     }
   }
 
@@ -508,29 +633,12 @@ export function createConversation(elements) {
       stopButton.disabled = false;
       // This tab's own stream ends with a "stopped" event; another tab's reply is
       // picked up from the status.
-      pollStatus();
+      replyStatus.poll();
     }
   }
 
-  let polling = false;
-  async function pollStatus() {
-    if (polling) return;
-    polling = true;
-    const epoch = statusEpoch;
-    let next;
-    try {
-      const response = await fetch("/api/status");
-      if (!response.ok) return;
-      next = await response.json();
-    } catch {
-      return; // offline: keep the last known status and try again on the next tick
-    } finally {
-      polling = false;
-    }
-    if (epoch !== statusEpoch) return;
-    const before = remote;
-    remote = next;
-    if (next.chat_id !== before.chat_id && streaming === null) {
+  function onStatus(before, next, polled) {
+    if (polled && next.chat_id !== before.chat_id && streaming === null) {
       // A reply started from another tab: its message may have renamed its chat.
       if (next.chat_id !== null) onSent(next.chat_id);
       // The shown chat gained a message from elsewhere, or its reply was saved.
@@ -556,11 +664,19 @@ export function createConversation(elements) {
     if (!sendButton.disabled) form.requestSubmit();
   });
 
-  setInterval(pollStatus, STATUS_POLL_MS);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) pollStatus();
-  });
-  pollStatus();
+  const api = {
+    show,
+    startDraft,
+    addArtifact,
+    get chatId() {
+      return chatId;
+    },
+    get isDraft() {
+      return draft !== null;
+    },
+  };
+  replyStatus.listeners.add(onStatus);
+  replyStatus.start();
   updateControls();
-  return { show, addArtifact };
+  return api;
 }

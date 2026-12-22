@@ -2,11 +2,14 @@
 
 import { errorMessage } from "./api.js";
 import { createBookmarks } from "./bookmarks.js";
+import { createChatSelection } from "./chat-selection.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
 import { createTheme } from "./theme.js";
+import { createThreads } from "./threads.js";
+import { createTranslation, sentenceAround } from "./translate.js";
 import { createViewer } from "./viewer.js";
 
 const library = document.getElementById("library");
@@ -76,6 +79,53 @@ const conversation = createConversation({
   onJumpToPage: (page) => viewer.goToPage(page),
   imageDialog: document.getElementById("image-dialog"),
 });
+// A quick question thread's conversation, in its popup over the chat.
+const threadConversation = createConversation({
+  scroller: document.getElementById("thread-scroller"),
+  list: document.getElementById("thread-messages"),
+  errorBox: document.getElementById("thread-composer-error"),
+  form: document.getElementById("thread-composer"),
+  input: document.getElementById("thread-input"),
+  chipList: document.getElementById("thread-artifacts"),
+  sendButton: document.getElementById("thread-send"),
+  stopButton: document.getElementById("thread-stop"),
+  getPageContext: () => viewer.pageContext(),
+  onSent: () => {},
+  onJumpToPage: (page) => viewer.goToPage(page),
+  onThreadStarted: (thread) => threads.started(thread),
+  imageDialog: document.getElementById("image-dialog"),
+});
+const threads = createThreads({
+  bar: document.getElementById("thread-bar"),
+  menuButton: document.getElementById("thread-menu-button"),
+  currentLabel: document.getElementById("thread-current"),
+  menu: document.getElementById("thread-menu"),
+  errorBox: document.getElementById("thread-error"),
+  popup: document.getElementById("thread-popup"),
+  popupTitle: document.getElementById("thread-popup-title"),
+  closeButton: document.getElementById("thread-close"),
+  conversation: threadConversation,
+  deleteDialog: document.getElementById("thread-delete-dialog"),
+  deleteDialogThread: document.getElementById("thread-delete-dialog-thread"),
+});
+const chatPane = document.getElementById("chat");
+const chatTranslation = createTranslation({ container: chatPane });
+createChatSelection({
+  container: chatPane,
+  mainList: document.getElementById("chat-messages"),
+  threadList: document.getElementById("thread-messages"),
+  onAdd: (text, source) => {
+    const target = source === "thread" ? threadConversation : conversation;
+    if (target.chatId !== null) target.addArtifact(target.chatId, { kind: "chat_text", text });
+  },
+  onQuickQuestion: (text) => threads.openDraft(text),
+  onTranslate: ({ text, range, rect, target }) => {
+    if (openBookId === null) return;
+    chatTranslation.translate({
+      bookId: openBookId, text, rect, target, context: sentenceAround(range, text),
+    });
+  },
+});
 const chats = createChats({
   bar: document.getElementById("chat-tab-bar"),
   tabList: document.getElementById("chat-tabs"),
@@ -86,7 +136,10 @@ const chats = createChats({
   modelSelect: document.getElementById("chat-model"),
   deleteDialog: document.getElementById("chat-delete-dialog"),
   deleteDialogChat: document.getElementById("chat-delete-dialog-chat"),
-  onActiveChange: (chatId) => conversation.show(chatId),
+  onActiveChange: (chatId) => {
+    conversation.show(chatId);
+    threads.setChat(chatId);
+  },
 });
 let openBookId = null;
 

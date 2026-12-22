@@ -87,10 +87,13 @@ export function storeTranslation(text, target, result, context = "") {
 
 // Context ---------------------------------------------------------------------
 
-/** The sentence a selected passage sits in, from the page's text layer: the text between
- * the previous and the next sentence end, cut to CONTEXT_MAX. Falls back to the passage. */
+/** The sentence a selected passage sits in, from the page's text layer (or the chat
+ * message's text): the text between the previous and the next sentence end, cut to
+ * CONTEXT_MAX. Falls back to the passage. */
 export function sentenceAround(range, selectedText) {
-  const layer = (range.startContainer.parentElement ?? range.startContainer)?.closest?.(".textLayer");
+  const layer = (range.startContainer.parentElement ?? range.startContainer)?.closest?.(
+    ".textLayer, .message-text",
+  );
   if (!layer || !layer.contains(range.endContainer)) return selectedText;
   const before = document.createRange();
   before.setStart(layer, 0);
@@ -106,6 +109,68 @@ export function sentenceAround(range, selectedText) {
   const rest = ending ? tail.slice(0, ending.index + ending[0].length) : tail;
   const sentence = normalize(`${head.slice(start)} ${normalize(selectedText)} ${rest}`);
   return sentence.length <= CONTEXT_MAX ? sentence : selectedText;
+}
+
+// Menu ------------------------------------------------------------------------
+
+/**
+ * The "Translate to [Ukrainian ▾]" row of a selection popup: the row translates into
+ * the chosen language at once; the language button opens the list of the others.
+ * onTranslate(code) runs with the language picked; onResize() when the list opens or
+ * closes. Returns { row, list, reset() }: put both elements in the popup, and reset()
+ * when it hides.
+ */
+export function createTranslateMenu({ onTranslate, onResize = () => {} }) {
+  const row = document.createElement("div");
+  row.className = "menu-row";
+  const translateTo = document.createElement("button");
+  translateTo.type = "button";
+  translateTo.className = "menu-item";
+  translateTo.textContent = "Translate to";
+  const languageButton = document.createElement("button");
+  languageButton.type = "button";
+  languageButton.className = "language-button";
+  languageButton.setAttribute("aria-haspopup", "true");
+  languageButton.setAttribute("aria-expanded", "false");
+  let target = lastTarget();
+  const showTarget = () => {
+    languageButton.textContent = labelOf(target);
+  };
+  showTarget();
+  row.append(translateTo, languageButton);
+
+  const list = document.createElement("div");
+  list.className = "language-list";
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", "Translate to");
+  list.hidden = true;
+  for (const { code, label } of LANGUAGES) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "menu-item";
+    option.textContent = label;
+    option.addEventListener("click", () => {
+      target = code;
+      rememberTarget(code);
+      onTranslate(code);
+    });
+    list.append(option);
+  }
+
+  translateTo.addEventListener("click", () => onTranslate(target));
+  languageButton.addEventListener("click", () => {
+    list.hidden = !list.hidden;
+    languageButton.setAttribute("aria-expanded", String(!list.hidden));
+    onResize();
+  });
+
+  function reset() {
+    list.hidden = true;
+    languageButton.setAttribute("aria-expanded", "false");
+    showTarget();
+  }
+
+  return { row, list, reset };
 }
 
 // Pop-up ----------------------------------------------------------------------

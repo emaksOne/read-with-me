@@ -92,6 +92,15 @@
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5"/></svg>
         </button>
       </div>
+      <div id="thread-bar" class="thread-bar" hidden>
+        <button id="thread-menu-button" class="thread-menu-button" type="button"
+                aria-haspopup="true" aria-expanded="false" aria-controls="thread-menu">
+          <span class="thread-menu-label">Threads:</span>
+          <span id="thread-current" class="thread-current">main</span>
+        </button>
+        <ul id="thread-menu" class="thread-menu" role="menu" aria-label="Threads" hidden></ul>
+        <p id="thread-error" class="error thread-error" role="alert" hidden></p>
+      </div>
       <div class="pane-body chat-body">
         <p id="chat-error" class="error" role="alert" hidden></p>
         <p id="chat-empty" class="empty">Open a book to chat about it.</p>
@@ -122,6 +131,28 @@
           </form>
         </section>
       </div>
+      <!-- A quick question thread, floating over the chat; closes on ✕ or Esc only. -->
+      <section id="thread-popup" class="thread-popup" role="dialog" aria-labelledby="thread-popup-title" hidden>
+        <header class="thread-popup-header">
+          <h3 id="thread-popup-title" class="thread-popup-title">Quick question</h3>
+          <button id="thread-close" class="icon-button" type="button" aria-label="Close thread" title="Close (Esc)">✕</button>
+        </header>
+        <div id="thread-scroller" class="messages-scroller thread-scroller">
+          <ol id="thread-messages" class="messages" aria-label="Thread messages"></ol>
+        </div>
+        <p id="thread-composer-error" class="error" role="alert" hidden></p>
+        <form id="thread-composer" class="composer">
+          <ul id="thread-artifacts" class="artifact-chips" aria-label="Passages to send" hidden></ul>
+          <textarea id="thread-input" class="composer-input" rows="2"
+                    aria-label="Quick question" placeholder="Ask about this passage, or just send it…"
+                    aria-describedby="thread-hint"></textarea>
+          <div class="composer-actions">
+            <span id="thread-hint" class="composer-hint">Sent alone, the passage is explained</span>
+            <button id="thread-send" class="button primary" type="submit">Send</button>
+            <button id="thread-stop" class="button" type="button" hidden>Stop</button>
+          </div>
+        </form>
+      </section>
     </aside>
   </div>
 
@@ -140,6 +171,16 @@
     <form method="dialog">
       <h3 id="chat-delete-dialog-title" class="dialog-title">Delete chat?</h3>
       <p class="dialog-text">“<span id="chat-delete-dialog-chat"></span>” and all its messages will be removed. This cannot be undone.</p>
+      <div class="dialog-actions">
+        <button class="button" type="submit" value="cancel" autofocus>Cancel</button>
+        <button class="button danger" type="submit" value="delete">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="thread-delete-dialog" class="dialog" aria-labelledby="thread-delete-dialog-title">
+    <form method="dialog">
+      <h3 id="thread-delete-dialog-title" class="dialog-title">Delete thread?</h3>
+      <p class="dialog-text">“<span id="thread-delete-dialog-thread"></span>” and all its messages will be removed. This cannot be undone.</p>
       <div class="dialog-actions">
         <button class="button" type="submit" value="cancel" autofocus>Cancel</button>
         <button class="button danger" type="submit" value="delete">Delete</button>
