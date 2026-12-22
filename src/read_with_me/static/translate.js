@@ -271,9 +271,16 @@ export function createTranslation({ container }) {
     }
   }
 
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") hide();
-  });
+  // Captured and marked handled while shown, so Esc closes only this, not a thread popup under it.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      if (!popup.hidden) event.preventDefault();
+      hide();
+    },
+    true,
+  );
   // A press anywhere else (including the start of a new selection) closes it.
   document.addEventListener("mousedown", (event) => {
     if (!popup.hidden && !popup.contains(event.target)) hide();

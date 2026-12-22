@@ -11,7 +11,7 @@ const MAIN = "main";
 /**
  * Wires the dropdown and the popup to their DOM; conversation is the popup's
  * conversation (see conversation.js). Returns { setChat(chatId | null), openDraft(quote),
- * started(thread), refresh(), close() }.
+ * started(thread) }.
  */
 export function createThreads(elements) {
   const {
@@ -198,5 +198,5 @@ export function createThreads(elements) {
   });
 
   render();
-  return { setChat, openDraft, started, refresh: load, close };
+  return { setChat, openDraft, started };
 }

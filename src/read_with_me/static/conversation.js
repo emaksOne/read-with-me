@@ -163,8 +163,7 @@ function chipText(text) {
  * onThreadStarted(thread) runs when a draft's first message started a thread.
  * imageDialog shows a sent screenshot larger; noMessages is optional. Returns
  * { show(chatId | null), startDraft(parentChatId, quote), addArtifact(chatId,
- * { text, page } | { image: Blob, page } | { kind: "chat_text", text }), get chatId,
- * get isDraft }.
+ * { text, page } | { image: Blob, page } | { kind: "chat_text", text }), get chatId }.
  */
 export function createConversation(elements) {
   const {
@@ -670,9 +669,6 @@ export function createConversation(elements) {
     addArtifact,
     get chatId() {
       return chatId;
-    },
-    get isDraft() {
-      return draft !== null;
     },
   };
   replyStatus.listeners.add(onStatus);

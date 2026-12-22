@@ -141,12 +141,16 @@ export function createChatSelection({
     selectedSincePress = false;
     hide();
   });
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || popup.hidden) return;
-    // Handled: the thread's popup stays open under it.
-    event.preventDefault();
-    hide();
-  });
+  // Captured, so it runs before the thread popup's own Esc and can keep it open.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || popup.hidden) return;
+      event.preventDefault();
+      hide();
+    },
+    true,
+  );
   // Clicking the popup must not clear the selection before the click lands.
   popup.addEventListener("mousedown", (event) => event.preventDefault());
 
