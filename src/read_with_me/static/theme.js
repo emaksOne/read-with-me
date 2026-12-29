@@ -3,8 +3,9 @@
 const STORAGE_KEY = "read-with-me.theme";
 const query = window.matchMedia("(prefers-color-scheme: dark)");
 
-/** Colors for PDF text pages in dark mode: near-black paper, warm off-white ink. */
-export const DARK_PAGE_COLORS = { background: "#0e0e10", foreground: "#e8d9b0" };
+/** Colors for PDF text pages in dark mode: soft dark gray paper, warm off-white
+ *  ink. The background must match --pdf-page-bg in app.css (the page before it renders). */
+export const DARK_PAGE_COLORS = { background: "#2a2a2e", foreground: "#e8d9b0" };
 
 function savedTheme() {
   try {

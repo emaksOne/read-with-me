@@ -28,7 +28,7 @@
   --bookmark: #3fcf6e;
   --error: #ff6b5e;
   --notice: #e0b252;
-  --pdf-page-bg: #0e0e10;
+  --pdf-page-bg: #2a2a2e; /* same as DARK_PAGE_COLORS in theme.js */
 }
 
 * { box-sizing: border-box; }
@@ -478,8 +478,17 @@ body.resizing .viewer-container { pointer-events: none; }
   border-radius: 2px;
 }
 /* |page - color|: the highlight color over the dark paper, and near-black text where cream
-   text sits under a light highlight. */
-:root[data-theme="dark"] .highlight-rect { mix-blend-mode: difference; }
+   text sits under a light highlight. The color is brightened before blending to make up for
+   what the gray paper subtracts (tuned to --pdf-page-bg): keeps text on blue and pink readable. */
+:root[data-theme="dark"] .highlight-rect {
+  mix-blend-mode: difference;
+  filter: brightness(1.15);
+}
+/* Find matches: pdf.js's own tints are made for white paper and nearly vanish on dark. */
+:root[data-theme="dark"] .textLayer .highlight {
+  --highlight-bg-color: rgb(255 40 255 / 0.3);
+  --highlight-selected-bg-color: rgb(30 230 60 / 0.3);
+}
 
 /* Screenshot mode: covers the pages; the reader drags a rectangle over them. */
 .capture-overlay {
