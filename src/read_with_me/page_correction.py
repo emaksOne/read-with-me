@@ -57,7 +57,7 @@ its edges may be cut off: in a given line, transcribe what can be seen of it; ne
 as missed.
 """
 
-# The request gives boxes in thousandths of the page size, and so does the reply.
+# The request gives boxes in thousandths of the image size, and so does the reply.
 _BOX_UNITS = 1000
 # "A 7" or "A 25/26": tracks of the first CD.
 _TRACKS_LABEL = re.compile(r"A\s*(\d+(?:\s*/\s*\d+)*)")
@@ -119,9 +119,10 @@ async def correct_page(
     if any part of its reply is not what was asked for."""
     png = io.BytesIO()
     image.save(png, "PNG")
+    listing = (_PART_NOTE if is_part else "") + _listing(lines)
     request = ChatRequest(
         system_prompt=SYSTEM_PROMPT,
-        user_content=(ImagePart("image/png", png.getvalue()), TextPart((_PART_NOTE if is_part else "") + _listing(lines))),
+        user_content=(ImagePart("image/png", png.getvalue()), TextPart(listing)),
         model=model,
         working_directory=working_directory,
         allowed_tools=(),

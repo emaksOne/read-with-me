@@ -1,5 +1,5 @@
 // Processed pages of the bundled book: the scan's text recognized and redrawn. This module
-// makes pdf.js show them, and owns their controls: Process, Fix processed, Original /
+// makes pdf.js show them, and owns their controls: Process page, Process region, Original /
 // Processed, and the notices about pages that are being processed or failed.
 
 import { withResetTime } from "./api.js";
@@ -255,10 +255,10 @@ export function createProcessedPages({
     });
     if (error) {
       notice.classList.add("failed");
-      text.textContent = `Page ${page} was not ${box ? "fixed" : "processed"}. ${error}`;
+      text.textContent = `${box ? `The region of page ${page}` : `Page ${page}`} was not processed. ${error}`;
       notice.append(createButton("Retry", () => process(page, box)), dismiss);
     } else if (unchanged) {
-      text.textContent = `Nothing changed on page ${page}: the area got no better reading.`;
+      text.textContent = `Nothing changed on page ${page}: the region got no better reading.`;
       notice.append(dismiss);
     } else {
       text.className = "working";
@@ -279,7 +279,7 @@ export function createProcessedPages({
     const working = isWorking(page);
     processButton.disabled = working;
     processButton.classList.toggle("working", working);
-    processButton.textContent = working ? "Processing…" : isProcessed ? "Reprocess" : "Process";
+    processButton.textContent = working ? "Processing…" : isProcessed ? "Reprocess page" : "Process page";
     processButton.title = isProcessed
       ? "Recognize and redraw the text of this page again"
       : "Recognize and redraw the text of this page";
@@ -376,9 +376,9 @@ export function createProcessedPages({
   /** Why no area of this page can be fixed; null if it can. */
   function fixRefusal(page) {
     if (!book?.pages.has(page)) {
-      return `Page ${page} is not processed. Select an area of a processed page.`;
+      return `Page ${page} is not processed. Select a region of a processed page.`;
     }
-    if (isWorking(page)) return `Page ${page} is being processed. Select an area of another page.`;
+    if (isWorking(page)) return `Page ${page} is being processed. Select a region of another page.`;
     return null;
   }
 
@@ -390,7 +390,7 @@ export function createProcessedPages({
     }
     const selected = selectArea({
       hint: "Drag over the text to process again. Esc to cancel.",
-      confirmLabel: "Fix",
+      confirmLabel: "Process",
       refusal: fixRefusal,
     });
     fixButton.setAttribute("aria-pressed", "true");

@@ -350,7 +350,8 @@ def repeats_a_line(
 
 def place_in_order(box: Box, others: Sequence[Box], line_height: float, aspect: float) -> int:
     """After the line it continues: the one just before it on its level, else the nearest
-    one above it in its column, else any before it on its level. aspect is the page's
+    one above it in its column. The first line of a column goes before the next one in it;
+    others go after any line before them on their level. aspect is the page's
     height / width."""
     before, above = [], []  # (distance as a fraction of the page height, index)
     for index, other in enumerate(others):
@@ -361,8 +362,19 @@ def place_in_order(box: Box, others: Sequence[Box], line_height: float, aspect: 
         elif rise > 0 and other.is_above_or_below(box):
             above.append((rise, index))
     near = 3 * line_height
-    for candidates, limit in ((before, near), (above, near), (before, None), (above, None)):
-        if candidates and (limit is None or min(candidates)[0] < limit):
+    for candidates in (before, above):
+        if candidates and min(candidates)[0] < near:
+            return min(candidates)[1] + 1
+    below = [
+        (other.middle - box.middle, index)
+        for index, other in enumerate(others)
+        if other.middle - box.middle > line_height / 2 and other.is_above_or_below(box)
+    ]
+    # With several lines between them, the one before is in another column, not in a table.
+    if before and below and min(below)[0] < near and min(below)[1] - min(before)[1] > 2:
+        return min(below)[1]
+    for candidates in (before, above):
+        if candidates:
             return min(candidates)[1] + 1
     # Nothing leads to it: before the first line that is lower.
     lower = (index for index, other in enumerate(others) if other.middle > box.middle)

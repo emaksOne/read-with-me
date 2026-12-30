@@ -347,7 +347,7 @@ def test_a_blurry_line_saved_too_high_becomes_sharp(book: FixableBook, bottom: f
     }
     before = process_three_lines(book, missed=[wrong_place])
     assert texts(before)[1] == ("vou ao mercado.", False)
-    box = book.select(40, 125, bottom, 154.5)
+    box = book.select(40, 125, bottom, 154.5, reach=(40, 125, bottom, 160.5))
     book.finder.lines = [found("vou ao mercado.", 44, 119, 148)]
     book.claude_replies([("vou ao mercado.", "plain")])
 
@@ -367,7 +367,7 @@ def test_neighbouring_lines_that_are_alike_stay_two_lines(book: FixableBook) -> 
     book.finder.lines = [found("Ana: Sim, claro.", 20, 95, 160)]
     book.claude_replies([("Ana: Sim, claro.", "hard")])
     book.process()
-    box = book.select(15, 200, 145, 157)
+    box = book.select(15, 200, 145, 157, reach=(15, 200, 145, 167.5))
     book.finder.lines = [
         found("Ana: Sim, claro.", 20, 95, 160), found("Rui: Sim, claro.", 20, 95, 148)
     ]
@@ -388,9 +388,13 @@ CROWDED = "\n".join(
 
 
 @pytest.mark.parametrize("pages", [[CROWDED]])
-@pytest.mark.parametrize("kind", ["plain", "hard"])
+@pytest.mark.parametrize(
+    ("kind", "reach"),
+    # Blurry lines near the area are looked at too: they may be saved in a wrong place.
+    [("plain", (121, 141, 166)), ("hard", (121, 133.8, 166))],
+)
 def test_lines_badges_and_pixels_outside_stay_even_if_the_area_cuts_them(
-    book: FixableBook, kind: str
+    book: FixableBook, kind: str, reach: tuple[float, float, float]
 ) -> None:
     book.finder.lines = [
         found("Ana: Bom dia! Como está?", 20, 138, 160),
@@ -410,7 +414,7 @@ def test_lines_badges_and_pixels_outside_stay_even_if_the_area_cuts_them(
     before, image = book.process(), book.image()
     # Only the middle of the second line is inside. The first line is cut by the right edge
     # of what is read; the part of it that can be seen has its middle inside.
-    box = book.select(15, 76, 141, 166, reach=(15, 121, 141, 166))
+    box = book.select(15, 76, 141, 166, reach=(15, *reach))
     book.finder.lines = [
         found("Ana: Bom dia! Como est", 20, 131.5, 160),
         found("Quero um gato grande", 20, 121, 148),
@@ -573,3 +577,100 @@ def test_claude_gets_only_the_enlarged_area_with_its_lines(book: FixableBook) ->
     assert "only a part of the page" in text
     assert "\n1 (104,402,878,639) Diego: Muito bern, obrigado." in text
     assert request.allowed_tools == ()
+
+
+LONG = "Pinta o gato grande que está em casa da Ana."
+NUMBERED = printed("1.", 20, 160) + "\n" + printed(LONG, 40, 160)
+
+
+@pytest.mark.parametrize("pages", [[NUMBERED]])
+@pytest.mark.parametrize("rest", [[], [(LONG, "hard")]])
+def test_a_small_part_of_a_sharp_line_is_not_added_beside_it(
+    book: FixableBook, rest: list[tuple[str, str]]
+) -> None:
+    book.finder.lines = [found("1. " + LONG, 20, 262, 160)]
+    book.claude_replies([("1. " + LONG, "plain")])
+    before = book.process()
+    box = book.select(15, 280, 155, 172)
+    book.finder.lines = [found("1.", 20, 27, 160), found(LONG, 40, 262, 160)][: 1 + len(rest)]
+    book.claude_replies([("1.", "plain"), *rest])
+
+    assert book.fix(box) == before
+
+
+@pytest.mark.parametrize("pages", [[printed(LONG, 20, 160)]])
+def test_a_sharp_line_does_not_lose_its_full_stop(book: FixableBook) -> None:
+    book.finder.lines = [found(LONG, 20, 242, 160)]
+    book.claude_replies([(LONG, "plain")])
+    before = book.process()
+    box = book.select(15, 280, 155, 172)
+    book.claude_replies([(LONG[:-1], "plain")])
+
+    assert book.fix(box) == before
+
+
+def test_a_blurry_line_does_not_lose_words_that_were_not_read_again(book: FixableBook) -> None:
+    book.finder.lines = GREETING_LINES[:1]
+    book.claude_replies([("Ana: Bom dia! Como está?", "hard")])
+    before = book.process()
+    box = book.select(15, 170, 155, 172)
+    book.finder.lines = [found("Bom dia! Como está?", 60, 160, 160)]
+    book.claude_replies([("Bom dia! Como está?", "plain")])
+
+    assert book.fix(box) == before
+
+
+@pytest.mark.parametrize("pages", [[SAME_TWICE]])
+def test_a_line_outside_does_not_replace_one_like_it_inside(book: FixableBook) -> None:
+    book.finder.lines = [found("Ana: Sim, claro.", 20, 95, 160)]
+    book.claude_replies([("Ana: Sim, claro.", "hard")])
+    before = book.process()
+    box = book.select(15, 200, 157, 170)
+    book.finder.lines = [found("Rui: Sim, claro.", 20, 95, 148)]
+    book.claude_replies([("Rui: Sim, claro.", "plain")])
+
+    assert book.fix(box) == before
+
+
+@pytest.mark.parametrize("pages", [[THREE_LINES]])
+@pytest.mark.parametrize("finder_sees_it", [True, False])
+def test_a_blurry_line_saved_a_whole_line_too_high_is_not_there_twice(
+    book: FixableBook, finder_sees_it: bool
+) -> None:
+    estimate = [round(value * 1000) for value in found("", 44, 119, 160).box]
+    process_three_lines(book, missed=[{"t": "vou ao mercado.", "k": "hard", "box": estimate}])
+    box = book.select(40, 125, 143, 152, reach=(40, 125, 143, 167.5))
+    again = [found("vou ao mercado.", 44, 119, 148)] if finder_sees_it else []
+    book.finder.lines = again
+    book.claude_replies(
+        [("vou ao mercado.", "plain")] * len(again),
+        missed=[] if again else [book.missed("vou ao mercado.", 44, 119, 148)],
+    )
+
+    assert sorted(texts(book.fix(box))) == [
+        ("Ana: Bom dia! Hoje", True), ("Diego: Muito bem.", True), ("vou ao mercado.", True)
+    ]
+
+
+COLUMNS = [
+    (f"{name} gosta de sopa.", x0, x0 + 85, 160 - 15 * row)
+    for x0, names in ((20, ["Ana", "Rui", "Zoe"]), (160, ["Eva", "Leo", "Ivo"]))
+    for row, name in enumerate(names)
+]
+
+
+@pytest.mark.parametrize(
+    "pages", [["\n".join(printed(text, x0, y) for text, x0, _, y in COLUMNS)]]
+)
+@pytest.mark.parametrize("missing", range(6))
+def test_a_line_added_to_a_column_goes_into_that_column(book: FixableBook, missing: int) -> None:
+    rest = [line for index, line in enumerate(COLUMNS) if index != missing]
+    book.finder.lines = [found(*line) for line in rest]
+    book.claude_replies([(line[0], "plain") for line in rest])
+    book.process()
+    text, x0, x1, y = COLUMNS[missing]
+    box = book.select(x0 - 3, x1 + 3, y - 3, y + 9)
+    book.finder.lines = [found(*COLUMNS[missing])]
+    book.claude_replies([(text, "plain")])
+
+    assert texts(book.fix(box)) == [(line[0], True) for line in COLUMNS]

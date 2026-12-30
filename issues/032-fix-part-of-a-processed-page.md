@@ -23,10 +23,10 @@ So the fix is to read only the selected area. Loosening the checks is not needed
 
 ### For the reader
 
-1. A **Fix processed** button next to **Reprocess**, only on pages that are processed. It is there in both views, Original and Processed.
+1. A **Process region** button next to **Reprocess page** (was Reprocess; Process is now **Process page**), only on pages that are processed. It is there in both views, Original and Processed.
 2. It starts selecting an area, like the present screenshot: drag over the page, Esc cancels. The hint says what the selection is for.
-3. After the drag the selected area stays marked, with **Fix** and **Cancel** beside it. Dragging again selects another area. Nothing is sent before Fix is pressed.
-4. While it runs, the page stays readable and shows that it is being processed, the same way as for Reprocess. Fix processed and Reprocess are disabled for that page.
+3. After the drag the selected area stays marked, with **Process** and **Cancel** beside it. Dragging again selects another area. Nothing is sent before Process is pressed.
+4. While it runs, the page stays readable and shows that it is being processed, the same way as for Reprocess. Process region and Reprocess page are disabled for that page.
 5. The result appears in place: same scroll position, zoom and view.
 6. If nothing changed (no line became sharp, was added, or got another text), a message says so and the page stays as it was. Errors are shown like those of Reprocess, and Retry uses the same area.
 
@@ -68,10 +68,10 @@ The selection belongs to one page. If it touches two, the page with the larger p
 
 ## Acceptance criteria
 
-- [ ] Through the HTTP API, on generated pages: a blurry line in the area becomes sharp; a line the first run missed is added in its place; a sharp line whose new reading can't be drawn stays sharp; no text appears twice
-- [ ] Through the HTTP API: lines, badges and pixels outside the area are unchanged, and lines cut by its edge too
-- [ ] Through the HTTP API: the page's text in `book.txt` is updated; 404, 409, 422 and 502 as above; a failure changes nothing
-- [ ] Page 8 of the real book: the blurry line is sharp after a fix, with a tight and with a roomy selection, and the rest of the page is the same
+- [x] Through the HTTP API, on generated pages: a blurry line in the area becomes sharp; a line the first run missed is added in its place; a sharp line whose new reading can't be drawn stays sharp; no text appears twice
+- [x] Through the HTTP API: lines, badges and pixels outside the area are unchanged, and lines cut by its edge too
+- [x] Through the HTTP API: the page's text in `book.txt` is updated; 404, 409, 422 and 502 as above; a failure changes nothing
+- [x] Page 8 of the real book: the blurry line is sharp after a fix, with a tight and with a roomy selection, and the rest of the page is the same
 - [ ] In Chrome: select, change the selection, cancel with Esc and with the button, fix, error and Retry; both views, light and dark, small and high zoom; scroll position kept
 - [ ] The screenshot for the chat works as before. Other books show no new control
 

@@ -16,7 +16,14 @@ from scipy import ndimage
 from read_with_me.badge_finder import snap_to_ring
 from read_with_me.box import Box
 from read_with_me.line_finder import FoundLine
-from read_with_me.line_fitting import INK_CONTRAST, PIXELS_PER_POINT, Fit, PagePixels, Pixels
+from read_with_me.line_fitting import (
+    INK_CONTRAST,
+    PIXELS_PER_POINT,
+    Fit,
+    PagePixels,
+    Pixels,
+    contrast,
+)
 from read_with_me.page_correction import Correction
 from read_with_me.page_redraw import (
     KnownText,
@@ -40,19 +47,27 @@ _SAME_TEXT = 0.7
 _SURELY_SAME_TEXT = 0.85
 # A new line is another reading of a drawn one if it uses more than this share of its ink.
 _INK_SHARED = 0.05
-# New lines can replace a drawn one if they leave no more than this share of its ink.
-_INK_LEFT = 0.02
+# It also is one if at least this share of its own ink is that of the drawn line.
+_OWN_INK_SHARED = 0.5
+# New lines can replace a drawn one if they leave no more ink of it than this, in pixels: less
+# than a full stop has.
+_INK_LEFT = 8
 # New lines can replace a hard line, of which only a rough place is known, if they have its
 # text or cover this share of its width.
 _WIDTH_COVERED = 0.6
+# If they lack some of its words, they must cover this much: then the words are not there.
+_WHOLE_WIDTH_COVERED = 0.9
 
 
 def part_to_read(saved: PageContent, area: Box, page_width: int, page_height: int) -> Box:
-    """What to look at to read the area again: all of each line that belongs to it, and some
-    room around them. The size of the page is in pixels, as it is redrawn."""
+    """What to look at to read the area again: all of each line that belongs to it, or could
+    if its place is a bad estimate, and some room around them. The size of the page is in
+    pixels, as it is redrawn."""
     part = area
     for line in saved.lines:
-        if area.contains_middle_of(line.box):
+        reach = 0.0 if line.plain else 1.5 * line.box.height
+        near = area._replace(top=area.top - reach, bottom=area.bottom + reach)
+        if near.contains_middle_of(line.box):
             part = part.around(line.box)
     room = _ROOM * PIXELS_PER_POINT
     x, y = room / page_width, room / page_height
@@ -110,27 +125,31 @@ class _Merge:
         self._height, self._width = scan.shape[:2]
         heights = [line.box.height for line in self._old] or [line.box.height for line in found]
         self._line_height = float(np.median(heights)) if heights else 0.0
-        self._belongs = [
+        self._in_area = [
             area.contains_middle_of(line.box)
             or (not line.plain and self._is_found_inside(line, found, correction))
             for line in self._old
         ]
-        self._ink = _ErasedInk(scan, picture, self._old, self._belongs)
+        self._ink = _ErasedInk(scan, picture, self._old, self._in_area)
         self._new = self._read_again(scan, found, correction)
 
     def _is_found_inside(
         self, line: Line, found: Sequence[FoundLine], correction: Correction
     ) -> bool:
-        """Whether a hard line, whose saved place can be a bad estimate, was now recognized
-        in the area. Its saved place must have been read too: a line with the same text can
+        """Whether a hard line, whose saved place can be a bad estimate, was now found in
+        the area. Its saved place must have been read too: a line with the same text can
         be there."""
         if self._part.around(line.box) != self._part:
             return False
+        readings = [
+            (other.box, read.text) for other, read in zip(found, correction.lines, strict=True)
+        ]
+        readings += [(missed.box, missed.text) for missed in correction.missed]
         again = [
-            other.box
-            for other, read in zip(found, correction.lines, strict=True)
-            if self._is_near(line.box, other.box)
-            and _likeness(line.text, without_tags(read.text)) >= _SURELY_SAME_TEXT
+            box
+            for box, text in readings
+            if self._is_near(line.box, box)
+            and _likeness(line.text, without_tags(text)) >= _SURELY_SAME_TEXT
         ]
         if not again:
             return False
@@ -143,13 +162,14 @@ class _Merge:
         """The lines in the part of the page that was read. They can use the ink that is
         free, and that of the lines in the area."""
         taken = np.zeros((self._height, self._width), bool)
-        for line, belongs in zip(self._old, self._belongs):
+        for line, belongs in zip(self._old, self._in_area):
             if not belongs and not line.plain:
                 rows = line.box.rows(self._height, after=1)
                 taken[rows, line.box.columns(self._width, after=1)] = True
         badges = [badge.box for badge in self._saved.badges]
         badges += [snap_to_ring(scan, badge.box) for badge in correction.badges]
-        page = PagePixels(self._ink.put_back(scan, self._picture), badges).without(taken)
+        self._readable = self._ink.put_back(scan, self._picture)
+        page = PagePixels(self._readable, badges).without(taken)
         lines = read_lines(page, found, correction, KnownText.of(page, self._old))
         return [_NewLine(describe(page, line), line.fit) for line in lines]
 
@@ -190,10 +210,10 @@ class _Merge:
         groups: list[_Group] = []
         for new in self._new:
             old = [index for index, other in links if other is new]
-            if any(not self._belongs[index] for index in old):
+            if any(not self._in_area[index] for index in old):
                 if not new.fit:
                     continue
-                old = [index for index in old if self._belongs[index]]
+                old = [index for index in old if self._in_area[index]]
             joined = [group for group in groups if set(group.old) & set(old)]
             groups = [group for group in groups if group not in joined]
             groups.append(
@@ -208,12 +228,21 @@ class _Merge:
         links = []
         candidates = []  # pairs that only their text and place can tell about
         for new in self._new:
-            shared = self._ink.shares_used_by([new.fit] if new.fit else [])
+            shared = self._ink.used_by([new.fit] if new.fit else [])
+            enough = np.minimum(
+                _INK_SHARED * self._ink.totals,
+                _OWN_INK_SHARED * (_ink_amount(self._readable, new.fit) if new.fit else 0),
+            )
             for index, line in enumerate(self._old):
                 if new.fit and line.plain:
-                    if shared[index] > _INK_SHARED:
+                    if shared[index] > enough[index]:
                         links.append((index, new))
-                elif self._is_near(line.box, new.line.box):
+                elif self._is_near(line.box, new.line.box) and (
+                    # A line outside is no other reading of one inside, however alike.
+                    not self._in_area[index]
+                    or self._area.contains_middle_of(new.line.box)
+                    or self._is_at_the_place_of(line.box, new.line.box)
+                ):
                     candidates.append((index, new))
 
         def score(pair: tuple[int, _NewLine]) -> tuple[float, float]:
@@ -266,22 +295,29 @@ class _Merge:
         """Whether the new lines can take the place of the old ones, and change anything."""
         old = [self._old[index] for index in group.old]
         # A drawn line is only given up if all of its ink is drawn again.
-        used = self._ink.shares_used_by([new.fit for new in group.new if new.fit])
+        left = self._ink.totals - self._ink.used_by([new.fit for new in group.new if new.fit])
         for index, line in zip(group.old, old):
-            if line.plain and used[index] < 1 - _INK_LEFT:
+            if line.plain and left[index] > _INK_LEFT:
                 return False
             if not line.plain and not self._is_read_again(line, group.new):
                 return False
-        becomes_sharp = not all(line.plain for line in old) and any(new.fit for new in group.new)
-        return becomes_sharp or _text(old) != _text([new.line for new in group.new])
+        text, new_text = _text(old), _text(new.line for new in group.new)
+        if all(line.plain for line in old):
+            # A mark that the new reading lacks was printed: it was matched to its ink before.
+            lacks_marks = words_in(text) == words_in(new_text) and len(new_text) < len(text)
+            return text != new_text and not lacks_marks
+        return any(new.fit for new in group.new) or text != new_text
 
     def _is_read_again(self, line: Line, news: Sequence[_NewLine]) -> bool:
-        if any(_likeness(line.text, new.line.text) >= _SAME_TEXT for new in news):
-            return True
-        covered = np.zeros(self._width, bool)
+        columns = np.zeros(self._width, bool)
         for new in news:
-            covered[new.line.box.columns(self._width)] = True
-        return bool(covered[line.box.columns(self._width)].mean() >= _WIDTH_COVERED)
+            columns[new.line.box.columns(self._width)] = True
+        covered = columns[line.box.columns(self._width)].mean()
+        if _lacks_words(_text(new.line for new in news), line.text):
+            return bool(covered >= _WHOLE_WIDTH_COVERED)
+        return bool(covered >= _WIDTH_COVERED) or any(
+            _likeness(line.text, new.line.text) >= _SAME_TEXT for new in news
+        )
 
     def _is_addition(self, new: _NewLine, lines: Sequence[Line]) -> bool:
         """Whether a line that reads no old one is a line that was missed so far. The ink
@@ -299,6 +335,20 @@ class _Merge:
         )
 
 
+def _ink_amount(pixels: Pixels, fit: Fit) -> int:
+    """How many pixels of ink the line was matched to."""
+    amount = 0
+    for patch in fit.patches:
+        height, width = patch.mask.shape
+        seen = contrast(
+            pixels[patch.top : patch.top + height, patch.left : patch.left + width],
+            fit.background,
+        )
+        mask = patch.mask[: seen.shape[0], : seen.shape[1]]
+        amount += int((mask & (seen > INK_CONTRAST)).sum())
+    return amount
+
+
 def _text(lines: Iterable[Line]) -> str:
     return " ".join(line.text for line in lines)
 
@@ -308,11 +358,18 @@ def _likeness(text: str, other: str) -> float:
     return SequenceMatcher(None, words_in(text), words_in(other), autojunk=False).ratio()
 
 
+def _lacks_words(text: str, old: str) -> bool:
+    """Whether words of the old text have no counterpart, not even a different one."""
+    old_words, words = words_in(old).split(), words_in(text).split()
+    changes = SequenceMatcher(None, old_words, words, autojunk=False).get_opcodes()
+    return any(i1 - i0 > j1 - j0 for _, i0, i1, j0, j1 in changes)
+
+
 class _ErasedInk:
     """The old text of the drawn lines of the area, which the saved image no longer shows."""
 
     def __init__(
-        self, scan: Pixels, picture: Pixels, lines: Sequence[Line], belongs: Sequence[bool]
+        self, scan: Pixels, picture: Pixels, lines: Sequence[Line], in_area: Sequence[bool]
     ) -> None:
         height, width = scan.shape[:2]
         # For each pixel the number of the line it was erased with, counted from 1.
@@ -320,7 +377,7 @@ class _ErasedInk:
         self._is_ink = np.zeros((height, width), bool)
         self._line_count = len(lines)
         drawn = [(number, line) for number, line in enumerate(lines, 1) if line.plain]
-        wanted = [number for number, line in drawn if belongs[number - 1]]
+        wanted = [number for number, line in drawn if in_area[number - 1]]
         if wanted:
             # Lines a little above and below can have erased pixels next to those of the area.
             boxes = [lines[number - 1].box for number in wanted]
@@ -332,7 +389,8 @@ class _ErasedInk:
             owner = _owners(erased, drawn, top, height)
             self._owner[rows] = np.where(np.isin(owner, wanted), owner, 0)
             self._is_ink[rows] = erased > INK_CONTRAST
-        self._totals = self._count(self._is_ink)
+        # For each line, how much ink it has, in pixels.
+        self.totals = self._count(self._is_ink)
 
     def put_back(self, scan: Pixels, picture: Pixels) -> Pixels:
         """The picture with this text on it again."""
@@ -341,14 +399,13 @@ class _ErasedInk:
         image[erased] = scan[erased]
         return image
 
-    def shares_used_by(self, fits: Sequence[Fit]) -> NDArray[np.float64]:
+    def used_by(self, fits: Sequence[Fit]) -> NDArray[np.intp]:
         """For each line, how much of its ink these lines were matched to."""
         used = np.zeros(self._owner.shape, bool)
         for fit in fits:
             for patch in fit.patches:
                 patch.fill(used, True)
-        shares: NDArray[np.float64] = self._count(used & self._is_ink) / np.maximum(self._totals, 1)
-        return shares
+        return self._count(used & self._is_ink)
 
     def _count(self, pixels: NDArray[np.bool_]) -> NDArray[np.intp]:
         """How many of these pixels each line has."""
