@@ -13,37 +13,26 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
-from read_with_me.line_finder import Box, FoundLine
+from read_with_me.badge_finder import snap_to_ring
+from read_with_me.blank_marks import place_marks_after_blanks
+from read_with_me.box import Box
+from read_with_me.line_finder import FoundLine
 from read_with_me.line_fitting import (
     INK_CONTRAST,
     PIXELS_PER_POINT,
-    Color,
     Fit,
     Margin,
     Mask,
     NotDrawable,
     PagePixels,
-    Patch,
     Pixels,
-    PlacedWord,
     contrast,
     fit_words,
-    runs_of,
 )
 from read_with_me.page_correction import Correction, MissedLine
-from read_with_me.processed_pages import Badge, Line, PageContent, Run
-from read_with_me.typeface import (
-    BLANK,
-    Piece,
-    Token,
-    Word,
-    advance,
-    ink_of,
-    is_mark,
-    parse_tokens,
-    text_of,
-    without_tags,
-)
+from read_with_me.processed_pages import Badge, Line, PageContent
+from read_with_me.run_layout import runs_to_draw
+from read_with_me.typeface import BLANK, Token, is_mark, parse_tokens, text_of, without_tags
 
 # Lines ending further than this above or below their start are tilted. In points.
 _MAX_DROP = 6
@@ -64,8 +53,6 @@ _MAX_SHIFT = 1.5
 _ESTIMATE_MARGINS = (Margin(3, 3.5), Margin(8, 3.5), Margin(14, 3.5))
 # Marks that Claude reads right after a blank although the recognizer's box ends before it.
 _LOOSE_MARKS = set(".,;:?!…")
-# Text is laid out at this font size and scaled.
-_LAYOUT_SIZE = 256
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +76,7 @@ def redraw_page(
     pixels: Pixels, found: Sequence[FoundLine], correction: Correction
 ) -> tuple[Pixels, PageContent]:
     """The page image without the text to redraw, and what to draw on it."""
-    badges = [replace(badge, box=_snap_to_ring(pixels, badge.box)) for badge in correction.badges]
+    badges = [replace(badge, box=snap_to_ring(pixels, badge.box)) for badge in correction.badges]
     page = PagePixels(pixels, [badge.box for badge in badges])
     lines = [
         _PrintedLine(number, line, without_tags(read.text), parse_tokens(read.text), read.plain)
@@ -100,7 +87,7 @@ def redraw_page(
     lines = _attach_lone_marks(page, lines)
     for line in lines:
         if line.fit:
-            _place_marks_after_blanks(page, line.fit, line.tokens)
+            place_marks_after_blanks(page, line.fit, line.tokens)
     for missed in correction.missed:
         _add_missed_line(page, lines, missed)
     _give_up_lines_with_old_ink(page, lines)
@@ -166,7 +153,7 @@ def _first_fit(
 
 def _word_choices(tokens: Sequence[Token]) -> list[list[int]]:
     """Which of the tokens to look for: first without the marks that may be outside the box
-    (see _place_marks_after_blanks), then all words."""
+    (see place_marks_after_blanks), then all words."""
     words = [index for index, token in enumerate(tokens) if token]
 
     def may_be_outside(index: int) -> bool:
@@ -196,16 +183,16 @@ def _near_box(
     left, top, right, bottom = line.found.box
     height = _line_height(lines)
     boxes = []
-    if bottom - top < 1.8 * height and _around_box(page, line):
+    if line.found.box.height < 1.8 * height and _around_box(page, line):
         boxes.append(line.found.box)
     for y in np.arange(top, max(bottom - height, top) + 1e-6, height / 4):
-        boxes.append((left, float(y), right, float(y) + height))
+        boxes.append(Box(left, float(y), right, float(y) + height))
 
     def is_taken(box: Box) -> bool:
         return any(
             other is not line
-            and min(other.found.box[2], box[2]) > max(other.found.box[0], box[0])
-            and abs(_middle(other.found.box) - _middle(box)) < height / 2
+            and other.found.box.is_above_or_below(box)
+            and abs(other.found.box.middle - box.middle) < height / 2
             for other in lines
         )
 
@@ -218,11 +205,7 @@ def _near_box(
 
 
 def _line_height(lines: Sequence[_PrintedLine]) -> float:
-    return float(np.median([line.found.box[3] - line.found.box[1] for line in lines]))
-
-
-def _middle(box: Box) -> float:
-    return (box[1] + box[3]) / 2
+    return float(np.median([line.found.box.height for line in lines]))
 
 
 # --- lines the recognizer missed ---
@@ -253,7 +236,7 @@ def _add_missed_line(page: PagePixels, lines: list[_PrintedLine], missed: Missed
             exact = [(_box_of(page, line), margin) for margin in _ESTIMATE_MARGINS]
             line.fit = _first_fit(free, line, exact, sizes, check_letters=True)
         if line.fit:
-            _place_marks_after_blanks(free, line.fit, line.tokens)
+            place_marks_after_blanks(free, line.fit, line.tokens)
     if not line.fit and _repeats_a_line(line, lines):
         return
     lines.insert(_place_in_order(page, line, lines), line)
@@ -268,7 +251,7 @@ def _add_missed_mark(
         return
     text, tokens = owner.text, owner.tokens
     _attach(owner, mark)
-    _place_marks_after_blanks(page, owner.fit, owner.tokens)
+    place_marks_after_blanks(page, owner.fit, owner.tokens)
     if all(word.token != len(owner.tokens) - 1 for word in owner.fit.words):
         owner.text, owner.tokens = text, tokens
 
@@ -277,27 +260,21 @@ def _ink_in_use(page: PagePixels, lines: Sequence[_PrintedLine]) -> Mask:
     """The ink of drawn lines, and all of the box of the others."""
     used = np.zeros((page.height, page.width), bool)
     for line in lines:
-        if not line.fit:
-            left, top, right, bottom = line.found.box
-            used[
-                max(int(top * page.height), 0) : int(bottom * page.height) + 1,
-                max(int(left * page.width), 0) : int(right * page.width) + 1,
-            ] = True
-            continue
-        for patch in line.fit.patches:
-            height, width = patch.mask.shape
-            region = used[patch.top : patch.top + height, patch.left : patch.left + width]
-            region |= patch.mask[: region.shape[0], : region.shape[1]]
+        if line.fit:
+            for patch in line.fit.patches:
+                patch.fill(used, True)
+        else:
+            box = line.found.box
+            used[box.rows(page.height, after=1), box.columns(page.width, after=1)] = True
     return used
 
 
 def _near_estimate(box: Box, line_height: float) -> list[tuple[Box, Margin]]:
     """Boxes of a line's height around Claude's box, the nearest first."""
-    left, _, right, _ = box
     shifts = sorted(np.arange(-_MAX_SHIFT, _MAX_SHIFT + 0.01, 0.25), key=abs)
-    tops = [_middle(box) + (float(shift) - 0.5) * line_height for shift in shifts]
+    tops = [box.middle + (float(shift) - 0.5) * line_height for shift in shifts]
     return [
-        ((left, top, right, top + line_height), margin)
+        (Box(box.left, top, box.right, top + line_height), margin)
         for top in tops
         for margin in _ESTIMATE_MARGINS
     ]
@@ -310,12 +287,11 @@ def _repeats_a_line(line: _PrintedLine, lines: Sequence[_PrintedLine]) -> bool:
         return " " + " ".join(re.findall(r"\w+", text.casefold())) + " "
 
     reach = 2 * _line_height([*lines, line])
-    left, _, right, _ = line.found.box
+    box = line.found.box
     return any(
         words(line.text) in words(other.text)
-        and abs(_middle(other.found.box) - _middle(line.found.box)) < reach
-        and other.found.box[0] < right
-        and other.found.box[2] > left
+        and abs(other.found.box.middle - box.middle) < reach
+        and other.found.box.is_above_or_below(box)
         for other in lines
     )
 
@@ -325,23 +301,23 @@ def _place_in_order(page: PagePixels, line: _PrintedLine, lines: Sequence[_Print
     one above it in its column, else any before it on its level."""
     if not lines:
         return 0
-    left, top, right, bottom = _box_of(page, line)
-    middle, height = (top + bottom) / 2, _line_height(lines)
+    box, height = _box_of(page, line), _line_height(lines)
     before, above = [], []  # (distance, index)
     for index, other in enumerate(lines):
         other_box = _box_of(page, other)
-        rise = middle - _middle(other_box)
+        rise = box.middle - other_box.middle
         if abs(rise) < height / 2:
-            if other_box[0] < left:
-                before.append(((left - other_box[2]) * page.width, index))
-        elif rise > 0 and other_box[0] < right and other_box[2] > left:
+            if other_box.left < box.left:
+                before.append(((box.left - other_box.right) * page.width, index))
+        elif rise > 0 and other_box.is_above_or_below(box):
             above.append((rise * page.height, index))
     near = 3 * height * page.height
     for candidates, limit in ((before, near), (above, near), (before, None), (above, None)):
         if candidates and (limit is None or min(candidates)[0] < limit):
             return min(candidates)[1] + 1
     # Nothing leads to it: before the first line that is lower.
-    lower = (index for index, other in enumerate(lines) if _middle(_box_of(page, other)) > middle)
+    middles = [_box_of(page, other).middle for other in lines]
+    lower = (index for index, middle in enumerate(middles) if middle > box.middle)
     return next(lower, len(lines))
 
 
@@ -367,8 +343,8 @@ def _line_ended_by(
     """The line on the level of a blank with a mark that ends nearest before them."""
     if not mark.is_lone_mark or mark.tokens[0] is not None:
         return None
-    x = mark.found.box[0] * page.width
-    y = _middle(mark.found.box) * page.height
+    x = mark.found.box.left * page.width
+    y = mark.found.box.middle * page.height
     ends = [
         (line.fit.x1, index)
         for index, line in enumerate(lines)
@@ -388,76 +364,6 @@ def _attach(owner: _PrintedLine, mark: _PrintedLine) -> None:
     owner.text += " " + mark.text
 
 
-def _place_marks_after_blanks(page: PagePixels, fit: Fit, tokens: Sequence[Token]) -> None:
-    """Finds the marks printed right after a blank that were not matched with the words.
-    They often touch the blank's rule, so they are looked for at its end."""
-    drawn = {word.token: word for word in fit.words}
-    first_x0, last_x1 = fit.x0, None
-    found = []
-    for index, token in enumerate(tokens):
-        if index in drawn:
-            last_x1 = drawn[index].x1
-        elif token is not None and (index == 0 or tokens[index - 1] is None):
-            blank_end = _end_of_blank(page, fit, last_x1, first_x0)
-            placed = blank_end and _mark_at(page, fit, index, token, blank_end)
-            if placed:
-                found.append(placed)
-    for word, patch in found:
-        fit.words.append(word)
-        fit.patches.append(patch)
-    fit.words.sort(key=lambda word: word.x0)
-
-
-def _end_of_blank(
-    page: PagePixels, fit: Fit, after: int | None, first_x0: int
-) -> int | None:
-    """Where the blank after this column ends or, with None, the one before the first word."""
-    baseline, size = int(fit.baseline), fit.size
-    band = page.rules[max(baseline - int(0.2 * size), 0) : baseline + int(0.45 * size)].any(axis=0)
-    start = max(int(after if after is not None else first_x0 - 60 * size), 0)
-    columns = np.where(band[start:])[0]
-    if not len(columns) or (after is not None and columns[0] > 2.5 * size):
-        return None
-    ends = [start + int(rule[-1]) + 1 for rule in runs_of(columns, max_step=2)]
-    if after is not None:
-        return ends[0]
-    before = [end for end in ends if end <= first_x0]
-    return before[-1] if before else None
-
-
-def _mark_at(
-    page: PagePixels, fit: Fit, index: int, mark: Word, blank_end: int
-) -> tuple[PlacedWord, Patch] | None:
-    baseline, size = int(fit.baseline), fit.size
-    overlap = int(0.6 * size)  # how far the mark may reach back over the rule
-    top, bottom = max(baseline - int(size), 0), baseline + int(0.4 * size)
-    left = max(blank_end - overlap, 0)
-    right = min(
-        blank_end + int(0.95 * size),
-        page.width,
-        *(word.x0 - 2 for word in fit.words if word.x0 > blank_end),
-    )
-    ink = contrast(page.pixels[top:bottom, left:right], fit.background) > INK_CONTRAST
-    off_rule = ink & ~page.rules[top:bottom, left:right]
-    columns = np.where(ink.any(axis=0))[0]
-    columns = columns[columns >= overlap - 3]
-    if not len(columns) or not off_rule.any():
-        return None
-    # Under the mark the rule hides its left edge, so its width is counted from the right one.
-    width = ink_of(mark, size).width
-    end = int(runs_of(columns, max_step=0.2 * size)[0][-1]) + 1
-    if end - 1.4 * width > overlap + 0.3 * size:
-        return None
-    above_rule = np.where(off_rule[: int(0.75 * size), :end].sum(axis=0) >= 2)[0]
-    start = min(int(end - width), int(above_rule[0]) if len(above_rule) else end)
-    if end - start > 1.9 * width + 4:
-        return None
-    word = PlacedWord(mark, index, left + start, left + end, color=fit.words[-1].color)
-    patch_left = max(left + start - 1, 0)
-    patch_right = left + end + PIXELS_PER_POINT // 2 + 1
-    return word, Patch(top, patch_left, np.ones((bottom - top, patch_right - patch_left), bool))
-
-
 # --- the cleaned image ---
 
 
@@ -466,9 +372,7 @@ def _paint_over(page: PagePixels, fits: Sequence[Fit]) -> Pixels:
     cleaned = page.pixels.copy()
     for fit in fits:
         for patch in fit.patches:
-            height, width = patch.mask.shape
-            region = cleaned[patch.top : patch.top + height, patch.left : patch.left + width]
-            region[patch.mask[: region.shape[0], : region.shape[1]]] = fit.background
+            patch.fill(cleaned, fit.background)
     return cleaned
 
 
@@ -565,119 +469,23 @@ def _is_continued_by(page: PagePixels, left: Fit | None, right: Fit | None) -> b
 
 
 def _describe(page: PagePixels, line: _PrintedLine) -> Line:
-    left, top, right, bottom = _box_of(page, line)
+    box = _box_of(page, line)
     if not line.fit:
-        return Line(text=line.text, box=(left, top, right, bottom), plain=False, runs=[])
-    groups = _words_drawn_together(line.fit)
-    runs = [run for words in groups for run in _lay_out(page, line.fit, words)]
-    left, right = min(run.x0 for run in runs), max(run.x1 for run in runs)
-    return Line(text=line.text, box=(left, top, right, bottom), plain=True, runs=runs)
+        return Line(text=line.text, box=box, plain=False, runs=[])
+    runs = runs_to_draw(page, line.fit)
+    box = box._replace(left=min(run.x0 for run in runs), right=max(run.x1 for run in runs))
+    return Line(text=line.text, box=box, plain=True, runs=runs)
 
 
 def _box_of(page: PagePixels, line: _PrintedLine) -> Box:
     """The box around the matched ink, else the one the line was found with."""
-    left, top, right, bottom = line.found.box
+    box = line.found.box
     if fit := line.fit:
-        left, right = fit.x0 / page.width, fit.x1 / page.width
-        # From the top of accented capitals to the bottom of letters like "g".
-        top = (fit.baseline - 0.95 * fit.size) / page.height
-        bottom = (fit.baseline + 0.25 * fit.size) / page.height
-    return max(left, 0.0), max(top, 0.0), min(right, 1.0), min(bottom, 1.0)
-
-
-def _words_drawn_together(fit: Fit) -> list[list[PlacedWord]]:
-    """Neighbouring words of one color. Drawn as one text they get the font's own spacing;
-    each word on its own would show how roughly its ink was measured."""
-    groups: list[list[PlacedWord]] = []
-    for word in fit.words:
-        if (
-            groups
-            and word.x0 - groups[-1][-1].x1 < 0.55 * fit.size
-            and _is_like(word.color, groups[-1][0].color)
-        ):
-            groups[-1].append(word)
-        else:
-            groups.append([word])
-    return groups
-
-
-def _is_like(color: Color, other: Color) -> bool:
-    return max(abs(a - b) for a, b in zip(color, other)) < 60
-
-
-def _lay_out(page: PagePixels, fit: Fit, words: Sequence[PlacedWord]) -> list[Run]:
-    """Splits the text of these words by style, and spreads it over the width of their ink."""
-    pieces: list[Piece] = []
-    for placed in words:
-        if pieces:
-            pieces[-1] = pieces[-1]._replace(text=pieces[-1].text + " ")
-        for piece in placed.word:
-            if pieces and pieces[-1].style == piece.style:
-                pieces[-1] = pieces[-1]._replace(text=pieces[-1].text + piece.text)
-            else:
-                pieces.append(piece)
-    # The ink of each piece when all are drawn in a row from 0.
-    edges = []
-    start = 0.0
-    for piece in pieces:
-        ink = ink_of((piece._replace(text=piece.text.rstrip()),), _LAYOUT_SIZE)
-        edges.append((start + ink.left, start + ink.right))
-        start += advance(piece, _LAYOUT_SIZE)
-    left, right = edges[0][0], edges[-1][1]
-    ink_x0, ink_x1 = words[0].x0, words[-1].x1
-    scale = fit.size / _LAYOUT_SIZE
-    # Letters are not squeezed or stretched more than looks natural.
-    stretch = min(max((ink_x1 - ink_x0) / ((right - left) * scale), 0.85), 1.18)
-
-    def x_on_page(x: float) -> float:
-        middle = (ink_x0 + ink_x1) / 2
-        return float((middle + (x - (left + right) / 2) * scale * stretch) / page.width)
-
-    red, green, blue = words[0].color
-    return [
-        Run(
-            text=piece.text.rstrip(),
-            x0=x_on_page(x0),
-            x1=x_on_page(x1),
-            baseline=fit.baseline / page.height,
-            size=fit.size / page.height,
-            color=f"#{red:02x}{green:02x}{blue:02x}",
-            bold=piece.style.bold,
-            italic=piece.style.italic,
+        box = Box(
+            left=fit.x0 / page.width,
+            # From the top of accented capitals to the bottom of letters like "g".
+            top=(fit.baseline - 0.95 * fit.size) / page.height,
+            right=fit.x1 / page.width,
+            bottom=(fit.baseline + 0.25 * fit.size) / page.height,
         )
-        for piece, (x0, x1) in zip(pieces, edges)
-    ]
-
-
-# --- badges ---
-
-
-def _snap_to_ring(pixels: Pixels, box: Box) -> Box:
-    """Claude sees only roughly where a badge is. Moves the box to the badge's purple ring,
-    if it is near."""
-    height, width = pixels.shape[:2]
-    center_x, center_y = (box[0] + box[2]) / 2 * width, (box[1] + box[3]) / 2 * height
-    red, green, blue = (pixels[..., channel].astype(int) for channel in range(3))
-    purple = (blue - green > 50) & (red - green > 15) & (green < 130)
-    angles = np.linspace(0, 2 * np.pi, 72, endpoint=False)
-    reach = 9 * PIXELS_PER_POINT
-    shifts = np.arange(-reach, reach + 1, 2)
-    best_share, best_box = 0.55, box  # at least this share of the circle must be purple
-    for radius in np.arange(10 * PIXELS_PER_POINT, 15 * PIXELS_PER_POINT, 2):
-        circle_y = center_y + shifts[:, None] + radius * np.sin(angles)
-        circle_x = center_x + shifts[:, None] + radius * np.cos(angles)
-        rows = np.clip(circle_y.astype(int), 0, height - 1)
-        columns = np.clip(circle_x.astype(int), 0, width - 1)
-        shares = purple[rows[:, None, :], columns[None, :, :]].mean(axis=2)
-        row, column = np.unravel_index(shares.argmax(), shares.shape)
-        if shares[row, column] > best_share:
-            best_share = float(shares[row, column])
-            x, y = center_x + shifts[column], center_y + shifts[row]
-            outer = radius + 0.6 * PIXELS_PER_POINT  # the found circle is inside the ring
-            best_box = (
-                float(max((x - outer) / width, 0)),
-                float(max((y - outer) / height, 0)),
-                float(min((x + outer) / width, 1)),
-                float(min((y + outer) / height, 1)),
-            )
-    return best_box
+    return box.within_page()

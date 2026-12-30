@@ -2,8 +2,9 @@
 // makes pdf.js show them, and owns their controls: Process, Original / Processed, and the
 // notices about pages that are being processed or failed.
 
-import { resetTime } from "./api.js";
+import { withResetTime } from "./api.js";
 import { renderProcessedPage, textContentOf } from "./processed-page.js";
+import { createButton, segmentedControl } from "./ui.js";
 
 const ORIGINALS_KEY = "read-with-me.original-pages";
 // Page images kept in memory, as many as pages that pdf.js keeps drawn.
@@ -35,9 +36,10 @@ function rememberView(key, original) {
 
 // Requests ------------------------------------------------------------------------
 
-async function getJson(url, options) {
+/** fetch(), with an error that has { status, detail } if the server refuses. */
+async function request(url, options) {
   const response = await fetch(url, options);
-  if (response.ok) return response.json();
+  if (response.ok) return response;
   const body = await response.json().catch(() => null);
   throw Object.assign(new Error(`HTTP ${response.status}`), {
     status: response.status,
@@ -45,53 +47,58 @@ async function getJson(url, options) {
   });
 }
 
+const getJson = async (url, options) => (await request(url, options)).json();
+
 async function loadImage(url) {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
-  return image;
+  // Not image.src = url: its error doesn't tell that the version is outdated.
+  const source = URL.createObjectURL(await (await request(url)).blob());
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(source);
+  }
 }
 
 function describeError(error) {
   if (error instanceof TypeError) return "The app is not reachable.";
   const { detail } = error;
   const message = detail?.message ?? "Something went wrong. Please try again.";
-  const resets = detail?.reset_at ? resetTime(detail.reset_at) : null;
-  return resets ? `${message} It resets at ${resets}.` : message;
-}
-
-function createButton(label, onClick) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "button";
-  button.textContent = label;
-  button.addEventListener("click", onClick);
-  return button;
+  return withResetTime(message, detail?.reset_at);
 }
 
 /**
- * controls holds viewSwitch (buttons with the values "original" and "processed") and
- * processButton; notices go into stage. onError(message) reports a page that can't be
- * shown; onTextChange() runs when a page of the open book got another text.
+ * controls holds processButton and gets the view switch; notices go into stage.
+ * onError(message) reports a page that can't be shown; onTextChange() runs when a page of
+ * the open book got another text.
  *
- * Returns { open(bookId, pdfDocument), close(), onPageDrawn(listener) }. open() makes
- * pdfDocument serve the processed pages, so await it before giving the document to pdf.js.
+ * onPageDrawn({ description, pageView }) is for layers over a processed page. It runs in
+ * both views each time pdf.js has drawn the page: when it comes into view, after a zoom, a
+ * switch, a theme change or processing. pageView.div is the page's element; pdf.js mostly
+ * removes foreign children from it before drawing, but not always.
  *
- * onPageDrawn is for layers over a processed page, such as players on its badges.
- * listener({ description, pageView }) runs in both views each time pdf.js has drawn the
- * page: when it comes into view, after a zoom, a switch, a theme change or processing.
- * pageView.div is the page's element. pdf.js mostly removes foreign children from it
- * before drawing, but not always: add the layer again, replacing one that is still there.
+ * Returns { open(bookId, pdfDocument), close() }. open() makes pdfDocument serve the
+ * processed pages, so await it before giving the document to pdf.js.
  */
 export function createProcessedPages({
-  eventBus, pdfViewer, controls, viewSwitch, processButton, stage, onError, onTextChange,
+  eventBus, pdfViewer, controls, processButton, stage, onError, onTextChange, onPageDrawn,
 }) {
   let book = null; // the open bundled book: { id, pages }, or null
   let generation = 0; // bumped by open() and close()
   // Pages being processed or failed: { error } by page number. There is one bundled book,
   // and its jobs go on while another book is open.
   const jobs = new Map();
-  const drawnListeners = [];
+  // Pages whose processing ended while a book was being opened: its list may lack them.
+  const processedMeanwhile = new Set();
+  const viewSwitch = segmentedControl(
+    "Page view",
+    [{ value: "original", text: "Original" }, { value: "processed", text: "Processed" }],
+    switchView,
+  );
+  viewSwitch.element.id = "page-view";
+  controls.prepend(viewSwitch.element);
   const notices = document.createElement("div");
   notices.className = "process-notices";
   notices.setAttribute("role", "status");
@@ -105,7 +112,12 @@ export function createProcessedPages({
   // Loading -------------------------------------------------------------------------
 
   // book.pages has { description, image } for each processed page: promises, or null until
-  // they are needed (and again after a failure).
+  // they are needed (and again after a failure). A new result comes as a new entry, so what
+  // was loaded for an older one is never mixed with it.
+
+  /** Whether the entry is still the page's own: false after an await if the page was
+   * processed again, or the book closed. */
+  const isCurrent = (page, entry) => book?.pages.get(page) === entry;
 
   function descriptionOf(page) {
     const { id, pages } = book;
@@ -113,7 +125,7 @@ export function createProcessedPages({
     entry.description ??= getJson(pageUrl(id, page)).catch((error) => {
       entry.description = null;
       console.error(error);
-      onError(`The text of page ${page} could not be loaded.`);
+      if (isCurrent(page, entry)) onError(`The text of page ${page} could not be loaded.`);
       throw error;
     });
     return entry.description;
@@ -124,26 +136,46 @@ export function createProcessedPages({
     const { id, pages } = book;
     const entry = pages.get(page);
     const description = await descriptionOf(page);
-    entry.image ??= loadImage(`${pageUrl(id, page)}/image?v=${description.version}`).catch(
+    if (!isCurrent(page, entry)) throw new Error("This drawing was cancelled.");
+    entry.image ??= loadImage(`${pageUrl(id, page)}/image?v=${description.version}`).then(
+      (image) => {
+        entry.reloaded = false;
+        return image;
+      },
       (error) => {
         entry.image = null;
+        if (isCurrent(page, entry)) {
+          if (error.status === 404 && !entry.reloaded) {
+            // Processed again in another tab. Only once in a row: this can't go on forever.
+            replace(page, { description: null, image: null, reloaded: true });
+          } else {
+            onError(`The processed page ${page} could not be loaded. This is the original.`);
+          }
+        }
         console.error(error);
-        onError(`The processed page ${page} could not be loaded. This is the original.`);
         throw error;
       },
     );
+    const { image } = entry;
     // Last in the map is the latest used; the images of the others are let go.
     pages.delete(page);
     pages.set(page, entry);
     const withImage = [...pages.values()].filter((other) => other.image);
     for (const old of withImage.slice(0, -IMAGES_KEPT)) old.image = null;
-    return { description, image: await entry.image };
+    return { description, image: await image };
+  }
+
+  /** Shows another result of the page in place of the one there is. */
+  function replace(page, entry) {
+    book.pages.set(page, entry);
+    redraw(page, { newText: true });
+    onTextChange();
   }
 
   // pdf.js ----------------------------------------------------------------------------
 
   /** Makes a pdf.js page serve the processed text and picture while there are any. */
-  function dress(pdfPage, ofBook) {
+  function serveProcessed(pdfPage, ofBook) {
     const page = pdfPage.pageNumber;
     const isProcessed = () => book === ofBook && ofBook.pages.has(page);
     const streamScanText = pdfPage.streamTextContent.bind(pdfPage);
@@ -172,12 +204,12 @@ export function createProcessedPages({
 
   function serveFrom(pdfDocument, ofBook) {
     const getPage = pdfDocument.getPage.bind(pdfDocument);
-    const dressed = new Map(); // pdf.js returns the same page object every time
+    const changed = new Map(); // pdf.js returns the same page object every time
     pdfDocument.getPage = (page) => {
-      if (!dressed.has(page)) {
-        dressed.set(page, getPage(page).then((pdfPage) => dress(pdfPage, ofBook)));
+      if (!changed.has(page)) {
+        changed.set(page, getPage(page).then((pdfPage) => serveProcessed(pdfPage, ofBook)));
       }
-      return dressed.get(page);
+      return changed.get(page);
     };
   }
 
@@ -197,8 +229,7 @@ export function createProcessedPages({
     const entry = book.pages.get(pageNumber);
     const description = await descriptionOf(pageNumber).catch(() => null);
     // Closed or processed again in the meantime: this drawing is history.
-    if (!description || book?.pages.get(pageNumber) !== entry) return;
-    for (const listener of drawnListeners) listener({ description, pageView });
+    if (description && isCurrent(pageNumber, entry)) onPageDrawn({ description, pageView });
   });
 
   // Controls ----------------------------------------------------------------------------
@@ -241,31 +272,27 @@ export function createProcessedPages({
     processButton.title = isProcessed
       ? "Recognize and redraw the text of this page again"
       : "Recognize and redraw the text of this page";
-    viewSwitch.hidden = !isProcessed;
-    const view = showsOriginal(page) ? "original" : "processed";
-    for (const button of viewSwitch.querySelectorAll("button")) {
-      button.setAttribute("aria-pressed", String(button.value === view));
-    }
+    viewSwitch.element.hidden = !isProcessed;
+    viewSwitch.select(showsOriginal(page) ? "original" : "processed");
   }
 
   eventBus.on("pagesinit", showControls);
   eventBus.on("pagechanging", showControls);
 
-  viewSwitch.addEventListener("click", (event) => {
-    const view = event.target.closest("button")?.value;
+  function switchView(view) {
     const page = pdfViewer.currentPageNumber;
-    if (!view || !book?.pages.has(page)) return;
+    if (!book?.pages.has(page)) return;
     const original = view === "original";
     if (original === showsOriginal(page)) return;
     rememberView(viewKey(page), original);
     showControls();
     redraw(page, { newText: false });
-  });
+  }
 
   // Processing ----------------------------------------------------------------------------
 
   /** Waits for a page that is already being processed, from another tab or before a reload.
-   * Resolves to its new description, or null if none appears. */
+   * Resolves to its new description. The server doesn't tell when the other run failed. */
   async function waitForOther(bookId, page, oldVersion) {
     const deadline = Date.now() + CHECK_FOR_MS;
     while (Date.now() < deadline) {
@@ -275,7 +302,8 @@ export function createProcessedPages({
       const description = await getJson(pageUrl(bookId, page));
       if (description.version !== oldVersion) return description;
     }
-    return null;
+    const message = "It was already being processed, but no result came.";
+    throw Object.assign(new Error(message), { detail: { message } });
   }
 
   async function process(page) {
@@ -291,20 +319,14 @@ export function createProcessedPages({
         return waitForOther(id, page, old?.version);
       });
       jobs.delete(page);
-      if (description) showResult(page, description);
+      processedMeanwhile.add(page);
+      // Without an open book there is nothing to show: opening it loads the new result.
+      if (book) replace(page, { description: Promise.resolve(description), image: null });
     } catch (error) {
       console.error(error);
       jobs.set(page, { error: describeError(error) });
     }
     showControls();
-  }
-
-  /** Without an open book there is nothing to do: opening it loads the new result. */
-  function showResult(page, description) {
-    if (!book) return;
-    book.pages.set(page, { description: Promise.resolve(description), image: null });
-    redraw(page, { newText: true });
-    onTextChange();
   }
 
   processButton.addEventListener("click", () => process(pdfViewer.currentPageNumber));
@@ -314,6 +336,7 @@ export function createProcessedPages({
   async function open(bookId, pdfDocument) {
     const current = ++generation;
     let processed = [];
+    processedMeanwhile.clear();
     try {
       processed = (await getJson(`/api/books/${bookId}/processed-pages`)).pages;
     } catch (error) {
@@ -322,9 +345,10 @@ export function createProcessedPages({
       if (current === generation) onError("The processed pages could not be loaded.");
     }
     if (current !== generation) return;
+    const pages = new Set([...processed, ...processedMeanwhile]);
     book = {
       id: bookId,
-      pages: new Map(processed.map((page) => [page, { description: null, image: null }])),
+      pages: new Map([...pages].map((page) => [page, { description: null, image: null }])),
     };
     serveFrom(pdfDocument, book);
   }
@@ -335,5 +359,5 @@ export function createProcessedPages({
     showControls();
   }
 
-  return { open, close, onPageDrawn: (listener) => drawnListeners.push(listener) };
+  return { open, close };
 }

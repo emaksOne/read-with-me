@@ -8,6 +8,7 @@ import io
 import logging
 import re
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
@@ -108,14 +109,19 @@ def _split_pages(text: str, page_count: int) -> list[str]:
     return pages
 
 
-def replace_page_text(text: str, page: int, page_text: str) -> str:
-    """The text of a book with the text of one page replaced; the rest stays as it is."""
-    headers = list(_PAGE_HEADER.finditer(text))
-    at = next(index for index, header in enumerate(headers) if int(header[1]) == page)
-    end = headers[at + 1].start() if at + 1 < len(headers) else len(text)
+def replace_page_texts(text: str, page_texts: Mapping[int, str]) -> str:
+    """The text of a book with the texts of some pages replaced; the rest stays as it is."""
+    parts = _PAGE_HEADER.split(text)  # as in _split_pages
+    result = [parts[0]]
+    for number, old in zip(parts[1::2], parts[2::2]):
+        new = page_texts.get(int(number))
+        result += f"=== Page {number} ===\n", old if new is None else _page_body(new)
+    return "".join(result)
+
+
+def _page_body(page_text: str) -> str:
     # A line that looks like a page header must not become one.
-    body = _PAGE_HEADER.sub(lambda header: " " + header[0], page_text.strip() + "\n")
-    return f"{text[: headers[at].end()]}{body}\n{text[end:]}"
+    return _PAGE_HEADER.sub(lambda header: " " + header[0], page_text.strip() + "\n") + "\n"
 
 
 def _bookmark_table_of_contents(storage: Storage, book: Book, page_texts: list[str]) -> None:

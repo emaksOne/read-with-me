@@ -11,12 +11,13 @@ Lengths called "points" are PDF points; all others are pixels of the rendered pa
 from collections.abc import Sequence
 from copy import copy
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy import ndimage
 
-from read_with_me.line_finder import Box
+from read_with_me.box import Box
 from read_with_me.typeface import Token, Word, ink_of, is_mark
 
 # The page is rendered at this scale. The screenshots inside have about 2 pixels per point.
@@ -56,6 +57,12 @@ class Patch:
     top: int
     left: int
     mask: Mask
+
+    def fill(self, page: NDArray[Any], value: Any) -> None:
+        """Sets these pixels of an array as large as the page. The mask may go beyond it."""
+        height, width = self.mask.shape
+        region = page[self.top : self.top + height, self.left : self.left + width]
+        region[self.mask[: region.shape[0], : region.shape[1]]] = value
 
 
 @dataclass(frozen=True)
@@ -100,11 +107,8 @@ class PagePixels:
         self.height, self.width = pixels.shape[:2]
         self.rules = _find_rules(pixels)
         self.protected = np.zeros((self.height, self.width), bool)
-        for left, top, right, bottom in protected:
-            self.protected[
-                max(int(top * self.height) - 3, 0) : int(bottom * self.height) + 4,
-                max(int(left * self.width) - 3, 0) : int(right * self.width) + 4,
-            ] = True
+        for box in protected:
+            self.protected[box.rows(self.height, 3, 4), box.columns(self.width, 3, 4)] = True
 
     def without(self, taken: Mask) -> "PagePixels":
         """The same page with these pixels protected too: no line can use their ink."""
@@ -185,14 +189,12 @@ class _Region:
 
 def _look_at(page: PagePixels, box: Box, margin: Margin) -> _Region:
     margin_x, margin_y = int(margin.x * PIXELS_PER_POINT), int(margin.y * PIXELS_PER_POINT)
-    x0, y0, x1, y1 = box
-    left = max(int(x0 * page.width) - margin_x, 0)
-    right = min(int(x1 * page.width) + margin_x, page.width)
-    top = max(int(y0 * page.height) - margin_y, 0)
-    bottom = min(int(y1 * page.height) + margin_y, page.height)
-    pixels = page.pixels[top:bottom, left:right]
-    protected = page.protected[top:bottom, left:right]
-    rules = page.rules[top:bottom, left:right]
+    rows = box.rows(page.height, margin_y, margin_y)
+    columns = box.columns(page.width, margin_x, margin_x)
+    top, left = rows.start, columns.start
+    pixels = page.pixels[rows, columns]
+    protected = page.protected[rows, columns]
+    rules = page.rules[rows, columns]
     free = pixels[~protected]
     if len(free) < 50:
         raise NotDrawable("nothing but a badge there")
@@ -208,12 +210,13 @@ def _look_at(page: PagePixels, box: Box, margin: Margin) -> _Region:
     # The box alone can't tell: it often cuts letters, or takes in those of the next line.
     letters, count = ndimage.label(ink, np.ones((3, 3)))
     own = np.zeros(count + 1, bool)
-    line_height = (y1 - y0) * page.height
-    for number, (rows, _) in enumerate(ndimage.find_objects(letters), 1):
-        center = top + (rows.start + rows.stop) / 2
+    line_top, line_bottom = box.top * page.height, box.bottom * page.height
+    line_height = box.height * page.height
+    for number, (letter, _) in enumerate(ndimage.find_objects(letters), 1):
+        center = top + (letter.start + letter.stop) / 2
         own[number] = (
-            y0 * page.height - 0.12 * line_height <= center <= y1 * page.height + 0.12 * line_height
-            and rows.stop - rows.start <= 1.35 * line_height
+            line_top - 0.12 * line_height <= center <= line_bottom + 0.12 * line_height
+            and letter.stop - letter.start <= 1.35 * line_height
         )
     own_ink = own[letters] & ink
     if not own_ink.any():

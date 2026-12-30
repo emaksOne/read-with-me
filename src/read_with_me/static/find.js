@@ -1,6 +1,7 @@
 // The in-book find bar: searches the open book's text with pdf.js's find controller,
 // which highlights the matches in the text layer and scrolls to the selected one.
 
+import { iconButton } from "./ui.js";
 import { FindState } from "./vendor/pdfjs/pdf_viewer.mjs";
 
 /** "3 of 12", "No matches", or nothing while there is no query or no search was made. */
@@ -8,19 +9,6 @@ function countLabel(query, { current, total }, state) {
   if (!query || state === null) return "";
   if (total > 0) return current > 0 ? `${current} of ${total}` : `${total} matches`;
   return state === FindState.PENDING ? "Searching…" : "No matches";
-}
-
-/** A 16px stroked-icon button; label is its accessible name and tooltip. */
-export function iconButton(label, path) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "icon-button";
-  button.setAttribute("aria-label", label);
-  button.title = label;
-  button.innerHTML =
-    `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">` +
-    `<path d="${path}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
-  return button;
 }
 
 /**

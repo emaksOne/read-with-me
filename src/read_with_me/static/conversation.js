@@ -8,7 +8,7 @@
 // a draft (a passage quoted from the main chat, kept only here) that becomes a thread
 // when its first message is sent.
 
-import { errorMessage, resetTime } from "./api.js";
+import { errorMessage, withResetTime } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 
 const STATUS_POLL_MS = 1500;
@@ -23,9 +23,7 @@ const ERROR_NOTES = {
 
 /** The note for an SSE error event: its message, and when a usage limit resets. */
 function errorNote({ kind, message, reset_at }) {
-  const note = message || ERROR_NOTES[kind] || ERROR_NOTES.other;
-  const resets = reset_at ? resetTime(reset_at) : null;
-  return resets ? `${note} It resets at ${resets}.` : note;
+  return withResetTime(message || ERROR_NOTES[kind] || ERROR_NOTES.other, reset_at);
 }
 
 /** An Error's message fit to show; fetch() itself fails with a TypeError when offline. */

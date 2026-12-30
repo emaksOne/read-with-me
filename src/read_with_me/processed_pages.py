@@ -1,22 +1,27 @@
 """Processed pages of the bundled book, saved as files in the book's directory.
 
 A page is an image, the scan without the text that can be redrawn, and a description that
-says what to draw and names the image. The description is written last and is what makes a
-page processed, so an earlier result stays whole until the new one is complete.
+says what to draw and names the image. Writing the description is what makes a page
+processed: an earlier result stays whole until then. The book's text file follows it, and
+if the app is killed in between, it catches up at the next start.
 """
 
+import logging
 import re
 import threading
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from read_with_me.ingestion import TEXT_FILENAME, replace_page_text, write_atomically
-from read_with_me.line_finder import Box
+from read_with_me.box import Box
+from read_with_me.ingestion import TEXT_FILENAME, replace_page_texts, write_atomically
 
 PAGES_DIRNAME = "processed"
 _DESCRIPTION_NAME = re.compile(r"(\d+)\.json")
+
+log = logging.getLogger(__name__)
 
 
 class Run(BaseModel):
@@ -56,6 +61,10 @@ class ProcessedPage(PageContent):
     page: int
     version: str  # another one after every processing
 
+    @property
+    def full_text(self) -> str:
+        return "\n".join(line.text for line in self.lines)
+
 
 class ProcessedPages:
     """The saved results of one book. Its methods can be called from any thread."""
@@ -79,11 +88,24 @@ class ProcessedPages:
         except FileNotFoundError:
             return None
 
-    def image(self, page: int) -> bytes | None:
-        """The page's PNG."""
+    def image(self, page: int, version: str | None = None) -> bytes | None:
+        """The page's PNG; None if the page, or this version of it, is not there (any more)."""
         with self._lock:
             saved = self.get(page)
-            return self._image_path(page, saved.version).read_bytes() if saved else None
+            if saved is None or version not in (None, saved.version):
+                return None
+            return self._image_path(page, saved.version).read_bytes()
+
+    def update_book_text(self) -> None:
+        """Brings the book's text file in line with the processed pages. Never raises: the
+        pages can be read without it."""
+        try:
+            with self._lock:
+                saved = [page for number in self.numbers() if (page := self.get(number))]
+                if saved:
+                    self._write_texts_of(saved)
+        except Exception as error:
+            log.error("Could not update the text of the processed pages: %s", error)
 
     def save(self, page: int, content: PageContent, image: bytes) -> ProcessedPage:
         """Replaces the page's result, and its text in the book's text file. If anything
@@ -91,26 +113,34 @@ class ProcessedPages:
         saved = ProcessedPage(
             page=page, version=uuid.uuid4().hex, lines=content.lines, badges=content.badges
         )
-        page_text = "\n".join(line.text for line in saved.lines)
         with self._lock:
             self._directory.mkdir(exist_ok=True)
             image_path = self._image_path(page, saved.version)
-            old_text = self._text_path.read_text("utf-8")
+            before = self.get(page)
             try:
                 write_atomically(image_path, image)
-                self._write_text(replace_page_text(old_text, page, page_text))
-                write_atomically(
-                    self._description_path(page), saved.model_dump_json(indent=1).encode("utf-8")
-                )
+                self._write_description(saved)
+                self._write_texts_of([saved])
             except BaseException:
-                self._write_text(old_text)
+                if self.get(page) == saved:
+                    if before:
+                        self._write_description(before)
+                    else:
+                        self._description_path(page).unlink()
                 image_path.unlink(missing_ok=True)
                 raise
             self._remove_other_images(page, image_path)
         return saved
 
-    def _write_text(self, text: str) -> None:
-        write_atomically(self._text_path, text.encode("utf-8"))
+    def _write_description(self, page: ProcessedPage) -> None:
+        data = page.model_dump_json(indent=1).encode("utf-8")
+        write_atomically(self._description_path(page.page), data)
+
+    def _write_texts_of(self, pages: Sequence[ProcessedPage]) -> None:
+        old = self._text_path.read_text("utf-8")
+        new = replace_page_texts(old, {page.page: page.full_text for page in pages})
+        if new != old:
+            write_atomically(self._text_path, new.encode("utf-8"))
 
     def _remove_other_images(self, page: int, current: Path) -> None:
         """Also those of a processing that was cut short."""

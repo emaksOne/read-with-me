@@ -27,7 +27,7 @@ All under `/api/books/{id}/processed-pages`. 404 for other books and pages out o
 - `GET` → `{"pages": [18, 22]}`
 - `POST /{page}` → the description. 409 while the page is being processed. 502 with `{kind, message, reset_at}` as in translate.
 - `GET /{page}` → the description, 404 if not processed
-- `GET /{page}/image` → the cleaned page image (PNG)
+- `GET /{page}/image` → the cleaned page image (PNG). With `?v=<version>`, 404 if that is not the current version
 
 ```json
 {
@@ -35,11 +35,11 @@ All under `/api/books/{id}/processed-pages`. 404 for other books and pages out o
   "version": "changes on every processing; used to refresh the cached image",
   "lines": [
     {
-      "text": "Marta: Afonso! Que surpresa! ___?",
+      "text": "Rui: Chove muito, leva o ___?",
       "box": [0.13, 0.29, 0.48, 0.30],
       "plain": true,
       "runs": [
-        {"text": "Marta:", "x0": 0.13, "x1": 0.17, "baseline": 0.299, "size": 0.0095,
+        {"text": "Rui:", "x0": 0.13, "x1": 0.17, "baseline": 0.299, "size": 0.0095,
          "color": "#191919", "bold": true, "italic": false}
       ]
     }

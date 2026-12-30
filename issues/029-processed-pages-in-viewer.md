@@ -32,8 +32,9 @@ User stories 11-39 in the viewer, on the API of 028. For the bundled book only.
 ## Implementation notes
 
 - `static/processed-page.js` turns a description into pdf.js text content and draws it. `static/processed-pages.js` owns the state, the requests and the controls. Pages of the bundled book get their own `render` and `streamTextContent`, so the detail canvas, find, selection, highlights and chat context need no special code. Other books' documents are not touched.
-- For ticket 030: `createProcessedPages()` returns `onPageDrawn(listener)`. The listener gets `{ description, pageView }` after each drawing, in both views. It is not connected to anything yet.
+- `createProcessedPages()` calls `onPageDrawn({ description, pageView })` after each drawing, in both views. The audio player (030) is built on it.
 - `box-sizing: border-box` made every page of every book 18 px narrower than pdf.js expects: the picture was rescaled (a bit blurry) and the text layer and find marks drifted right and down (noted in done/024). Pages now use `content-box`.
 - If the find bar is open when a page finishes, its count is cleared; Enter searches again. Searching at once would scroll away from the reader's place.
 - In the dark theme a processed page gets the same recoloring as any other page, so photos lose their colors (known since 024).
-- A 409 shows as "Processing…" and the page is checked every 3 s until the new result appears, for at most 3 minutes.
+- A 409 shows as "Processing…" and the page is checked every 3 s until the new result appears. After 3 minutes without one there is an error with Retry.
+- If the page was processed again in another tab, the image of the old version is a 404. The tab then loads the new description, and draws the picture and the text again.

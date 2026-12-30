@@ -7,8 +7,9 @@ from typing import Any, Protocol
 
 from PIL import Image
 
+from read_with_me.box import Box
+
 Point = tuple[float, float]
-Box = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -22,10 +23,10 @@ class FoundLine:
 
     @property
     def box(self) -> Box:
-        """The level box around the line: left, top, right, bottom."""
+        """The level box around the line."""
         xs = [x for x, _ in self.corners]
         ys = [y for _, y in self.corners]
-        return min(xs), min(ys), max(xs), max(ys)
+        return Box(min(xs), min(ys), max(xs), max(ys))
 
     @property
     def drop(self) -> float:

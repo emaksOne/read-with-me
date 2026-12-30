@@ -11,8 +11,14 @@ export async function errorMessage(response) {
   return `Something went wrong (HTTP ${response.status}).`;
 }
 
-/** When a usage limit resets, in the reader's time zone: the time alone if it is today. */
-export function resetTime(iso) {
+/** message, and when the usage limit resets if resetAt says so. */
+export function withResetTime(message, resetAt) {
+  const resets = resetAt ? resetTime(resetAt) : null;
+  return resets ? `${message} It resets at ${resets}.` : message;
+}
+
+/** The moment in the reader's time zone: the time alone if it is today. */
+function resetTime(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

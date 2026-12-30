@@ -21,7 +21,7 @@ from read_with_me.config import Config
 from read_with_me.highlights_api import router as highlights_router
 from read_with_me.ingestion import backfill_table_of_contents, book_dir
 from read_with_me.line_finder import LineFinder, find_lines_with_vision
-from read_with_me.processed_pages import ProcessedPages
+from read_with_me.page_processing import BundledBook
 from read_with_me.processed_pages_api import router as processed_pages_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
@@ -45,16 +45,20 @@ def create_app(
         storage = Storage(config.data_dir)
         app.state.storage = storage
         app.state.books_dir = config.data_dir / "books"
-        app.state.bundled_book_id = set_up_bundled_book(
+        bundled_id = set_up_bundled_book(
             storage, app.state.books_dir, config.data_dir / ARCHIVE_FILENAME
         )
-        app.state.processed_pages = (
-            ProcessedPages(book_dir(app.state.books_dir, app.state.bundled_book_id))
-            if app.state.bundled_book_id is not None
-            else None
-        )
-        app.state.pages_in_progress = set()
-        app.state.find_lines = find_lines
+        bundled: BundledBook | None = None
+        if bundled_id is not None:
+            bundled = BundledBook(
+                bundled_id,
+                book_dir(app.state.books_dir, bundled_id),
+                chat_provider,
+                config.default_model,
+                find_lines,
+            )
+            bundled.pages.update_book_text()
+        app.state.bundled_book = bundled
         app.state.default_model = config.default_model
         chat_service = ChatService(
             storage, chat_provider, app.state.books_dir, web_search=config.web_search

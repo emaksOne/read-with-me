@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from read_with_me.bundled_book import TRACKS, audio_path
 from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest, remove_book
+from read_with_me.page_processing import BundledBook
 from read_with_me.storage import (
     UNSET,
     Book,
@@ -34,7 +35,7 @@ class BookOut(BaseModel):
 
     @classmethod
     def of(cls, book: Book, request: Request) -> "BookOut":
-        return cls(**asdict(book), bundled=_is_bundled(request, book.id))
+        return cls(**asdict(book), bundled=bundled_book(request, book.id) is not None)
 
 
 def _storage(request: Request) -> Storage:
@@ -47,9 +48,10 @@ def _books_dir(request: Request) -> Path:
     return books_dir
 
 
-def _is_bundled(request: Request, book_id: int) -> bool:
-    bundled_book_id: int | None = request.app.state.bundled_book_id
-    return book_id == bundled_book_id
+def bundled_book(request: Request, book_id: int) -> BundledBook | None:
+    """The bundled book, if this is its id."""
+    book: BundledBook | None = request.app.state.bundled_book
+    return book if book and book.id == book_id else None
 
 
 def _get_book(request: Request, book_id: int) -> Book:
@@ -114,7 +116,7 @@ def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
 
 @router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_book(request: Request, book_id: int) -> None:
-    if _is_bundled(request, book_id):
+    if bundled_book(request, book_id):
         title = _get_book(request, book_id).title
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"“{title}” comes with the app and cannot be deleted."
@@ -137,6 +139,6 @@ def get_book_file(request: Request, book_id: int) -> FileResponse:
 @router.get("/{book_id}/audio/{track}")
 def get_audio_track(request: Request, book_id: int, track: int) -> FileResponse:
     path = audio_path(_books_dir(request), book_id, track)
-    if not _is_bundled(request, book_id) or track not in TRACKS or not path.is_file():
+    if not bundled_book(request, book_id) or track not in TRACKS or not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio track not found.")
     return FileResponse(path, media_type="audio/mpeg")

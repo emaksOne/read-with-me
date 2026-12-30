@@ -10,8 +10,9 @@ from typing import Any
 
 from PIL import Image
 
+from read_with_me.box import Box
 from read_with_me.bundled_book import TRACKS
-from read_with_me.line_finder import Box, FoundLine
+from read_with_me.line_finder import FoundLine
 from read_with_me.one_shot import AssistantError, ask_once
 from read_with_me.provider import ChatProvider, ChatRequest, ImagePart, TextPart
 
@@ -53,8 +54,8 @@ like the lines."""
 _BOX_UNITS = 1000
 # "A 7" or "A 25/26": tracks of the first CD.
 _TRACKS_LABEL = re.compile(r"A\s*(\d+(?:\s*/\s*\d+)*)")
-# The second CD is not in the archive.
-_MISSING_CD = "B"
+# "B 7" or "B 25/26": the second CD, which is not in the archive.
+_MISSING_CD_LABEL = re.compile(r"B\s*\d+(?:\s*/\s*\d+)?")
 
 
 @dataclass(frozen=True)
@@ -178,14 +179,14 @@ def _parse_badge(entry: Any) -> FoundBadge:
 def _parse_box(values: list[Any], what: str) -> Box:
     if not all(isinstance(v, int | float) and 0 <= v <= _BOX_UNITS for v in values):
         raise ValueError(f"{what} is outside the page")
-    left, top, right, bottom = (v / _BOX_UNITS for v in values)
-    if left >= right or top >= bottom:
+    box = Box(*(v / _BOX_UNITS for v in values))
+    if box.left >= box.right or box.top >= box.bottom:
         raise ValueError(f"{what} has no size")
-    return left, top, right, bottom
+    return box
 
 
 def _parse_label(label: str) -> tuple[int, ...]:
-    if label.startswith(_MISSING_CD):
+    if _MISSING_CD_LABEL.fullmatch(label):
         return ()
     found = _TRACKS_LABEL.fullmatch(label)
     tracks = tuple(int(number) for number in found[1].split("/")) if found else ()

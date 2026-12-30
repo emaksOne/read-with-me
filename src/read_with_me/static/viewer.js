@@ -511,22 +511,21 @@ export function createViewer(elements) {
   const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
   );
+  const exerciseAudio = createExerciseAudio();
   const processedPages = createProcessedPages({
     ...processing,
     eventBus,
     pdfViewer,
     stage,
     onError: (message) => showError(message),
+    onPageDrawn: ({ description, pageView }) =>
+      exerciseAudio.showOn({ bookId: openBookId, description, pageView }),
     onTextChange: () => {
       // The find controller reads the book's text once; this makes it read it again.
       findController.setDocument(pdfViewer.pdfDocument);
       findBar.forgetMatches();
     },
   });
-  const exerciseAudio = createExerciseAudio();
-  processedPages.onPageDrawn(({ description, pageView }) =>
-    exerciseAudio.showOn({ bookId: openBookId, description, pageView }),
-  );
   let openBookId = null;
   let loadingTask = null;
   // The page to reopen at, until pdf.js has laid the pages out.

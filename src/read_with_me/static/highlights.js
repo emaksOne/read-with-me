@@ -4,6 +4,7 @@
 // never touch the text, so selection, find and "Add to chat" work through them.
 
 import { isMac } from "./layout.js";
+import { createButton } from "./ui.js";
 
 export const PRESET_COLORS = [
   { name: "Yellow", value: "#ffe94d" },
@@ -298,12 +299,7 @@ export function createHighlights({ container, onError }) {
   bar.className = "undo-bar";
   bar.hidden = true;
   const barLabel = document.createElement("span");
-  const undoButton = document.createElement("button");
-  undoButton.type = "button";
-  undoButton.className = "button";
-  undoButton.textContent = "Undo";
-  undoButton.addEventListener("click", () => undo());
-  bar.append(barLabel, undoButton);
+  bar.append(barLabel, createButton("Undo", () => undo()));
   container.parentElement.append(bar);
 
   function record(label, run) {

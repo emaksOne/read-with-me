@@ -211,15 +211,15 @@ def test_the_old_text_is_gone_from_the_image_and_the_rest_is_untouched(book: Boo
                 [
                     filled(0, 100, WIDTH, 100, GREEN),
                     printed("7.", 20, 160, bold=True, color=RED),
-                    printed("Ouça o texto.", 34, 160, bold=True),
+                    printed("Pinta o gato.", 34, 160, bold=True),
                 ]
             )
         ]
     ],
 )
 def test_a_red_number_is_a_run_of_its_own_and_the_background_is_filled_in(book: Book) -> None:
-    book.finder.lines = [found("7. Ouca o texto.", 20, 104, 160)]
-    book.claude_replies([("<b>7. Ouça o texto.</b>", "plain")])
+    book.finder.lines = [found("7. Pinta o qato.", 20, 104, 160)]
+    book.claude_replies([("<b>7. Pinta o gato.</b>", "plain")])
 
     [line] = book.process()["lines"]
 
@@ -227,7 +227,7 @@ def test_a_red_number_is_a_run_of_its_own_and_the_background_is_filled_in(book: 
     assert (number["text"], number["bold"]) == ("7.", True)
     red, green, blue = (int(number["color"][i : i + 2], 16) for i in (1, 3, 5))
     assert red > 180 and green < 80 and blue < 80
-    assert (words["text"], words["bold"], words["color"]) == ("Ouça o texto.", True, "#191919")
+    assert (words["text"], words["bold"], words["color"]) == ("Pinta o gato.", True, "#191919")
     around = area(book.image(), 0, WIDTH, 110, 200)
     assert np.abs(around - around[0, 0]).max() <= 2
 
@@ -344,7 +344,7 @@ def test_text_on_a_picture_keeps_its_pixels_whatever_claude_says(book: Book) -> 
 
 
 def test_a_line_that_is_not_on_the_page_is_left_out(book: Book) -> None:
-    book.finder.lines = [*GREETING_LINES, found("odia", 200, 220, 130)]
+    book.finder.lines = [*GREETING_LINES, found("lixo", 200, 220, 130)]
     book.claude_replies([*GREETING_REPLY, ("", "hard")])
 
     assert len(book.process()["lines"]) == 2
@@ -387,6 +387,7 @@ def test_badges_give_their_tracks_in_order_and_the_missing_cd_gives_none(book: B
         badges=[
             {"label": "A 25/26", "box": [700, 100, 800, 250]},
             {"label": "B 12", "box": [700, 400, 800, 550]},
+            {"label": "B 3/4", "box": [500, 400, 600, 550]},
             {"label": "A 7", "box": [700, 700, 800, 850]},
         ],
     )
@@ -556,6 +557,9 @@ MALFORMED = {
     "track 0": badge("A 0/1"),
     "no track": badge("A"),
     "unknown CD": badge("C 7"),
+    "no track of the second CD": badge("B"),
+    "word with B": badge("Badge"),
+    "junk after a B track": badge("B 12 x"),
     "badge outside": badge(box=[900, 100, 1100, 250]),
     "badge without size": badge(box=[700, 100, 700, 250]),
     "badge box of three": badge(box=[700, 100, 800]),
@@ -606,13 +610,17 @@ def test_failures_keep_their_kind_and_the_earlier_result(config: Config, book: B
     assert book_text(config, book) == text
 
 
-def test_a_failure_while_saving_keeps_the_earlier_result(config: Config, book: Book) -> None:
+@pytest.mark.parametrize("unwritable", ["processed/1.json", "book.txt"])
+def test_a_failure_while_saving_keeps_the_earlier_result(
+    config: Config, book: Book, unwritable: str
+) -> None:
     book.claude_replies(GREETING_REPLY)
     first = book.process()
     image, text = book.image(), book_text(config, book)
-    # Makes writing the last file fail.
-    directory = config.data_dir / "books" / str(book.id) / "processed"
-    (directory / "1.json.part").mkdir()
+    book_directory = config.data_dir / "books" / str(book.id)
+    # Makes writing this file fail.
+    (book_directory / f"{unwritable}.part").mkdir()
+    directory = book_directory / "processed"
     files = sorted(directory.iterdir())
     book.claude_replies([GREETING_REPLY[0], ("Outro texto", "hard")])
 
@@ -626,6 +634,63 @@ def test_a_failure_while_saving_keeps_the_earlier_result(config: Config, book: B
     assert sorted(directory.iterdir()) == files
 
 
+def test_a_failure_while_saving_the_first_result_leaves_the_page_unprocessed(
+    config: Config, book: Book
+) -> None:
+    text = book_text(config, book)
+    (config.data_dir / "books" / str(book.id) / "book.txt.part").mkdir()
+    book.claude_replies([GREETING_REPLY[0], ("Outro texto", "hard")])
+
+    assert book.client.post(f"{book.url}/1").status_code == 502
+
+    assert book.pages() == []
+    assert book.client.get(f"{book.url}/1").status_code == 404
+    assert book_text(config, book) == text
+
+
+def test_the_books_text_catches_up_with_pages_saved_just_before_a_kill(
+    config: Config, book: Book
+) -> None:
+    path = config.data_dir / "books" / str(book.id) / "book.txt"
+    original = path.read_bytes()
+    for page, lines in ((1, GREETING_REPLY), (2, [("Uma nova página.", "hard")])):
+        book.finder.lines = GREETING_LINES[: len(lines)]
+        book.claude_replies([(f"{text} Sim.", kind) for text, kind in lines])
+        book.process(page)
+    text = book_text(config, book)
+    assert "Sim." in text
+    path.write_bytes(original)  # the app was killed before it wrote this file
+
+    with TestClient(create_app(config, provider=FakeProvider())):
+        assert book_text(config, book) == text
+
+
+def test_the_app_starts_although_the_books_text_cannot_be_updated(
+    config: Config, book: Book
+) -> None:
+    book.claude_replies(GREETING_REPLY)
+    book.process()
+    (config.data_dir / "books" / str(book.id) / "book.txt").unlink()
+
+    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+        assert restarted.get(book.url).json() == {"pages": [1]}
+
+
+def test_an_image_is_only_served_for_the_current_version(book: Book) -> None:
+    book.claude_replies(GREETING_REPLY)
+    first = book.process()
+    image = f"{book.url}/1/image"
+    assert book.client.get(image, params={"v": first["version"]}).status_code == 200
+    book.claude_replies(GREETING_REPLY)
+
+    second = book.process()
+
+    assert book.client.get(image, params={"v": first["version"]}).status_code == 404
+    current = book.client.get(image, params={"v": second["version"]})
+    assert current.status_code == 200
+    assert current.content == book.client.get(image).content
+
+
 def test_processing_again_replaces_the_result(config: Config, book: Book) -> None:
     book.claude_replies(GREETING_REPLY)
     first = book.process()
@@ -637,8 +702,6 @@ def test_processing_again_replaces_the_result(config: Config, book: Book) -> Non
     assert book.client.get(f"{book.url}/1").json() == second
     assert (book.image() == book.original()).all()
     assert "Muito bem" not in book_text(config, book)
-    directory = config.data_dir / "books" / str(book.id) / "processed"
-    assert len(list(directory.iterdir())) == 2
 
 
 def test_processed_pages_survive_a_restart(config: Config, book: Book) -> None:

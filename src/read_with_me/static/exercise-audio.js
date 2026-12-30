@@ -4,7 +4,7 @@
 // There is one audio element and one player. Neither belongs to a page, so starting an
 // exercise stops the one before, and playing goes on while pdf.js draws pages anew.
 
-import { iconButton } from "./find.js";
+import { iconButton, segmentedControl } from "./ui.js";
 
 const SPEEDS = [0.75, 1];
 const PLAY_ICON = "M5.5 3.5v9l7-4.5z";
@@ -27,33 +27,6 @@ function showPlayPause(button, playing, subject) {
   button.innerHTML =
     `<svg viewBox="0 0 16 16" aria-hidden="true">` +
     `<path d="${playing ? PAUSE_ICON : PLAY_ICON}" fill="currentColor"/></svg>`;
-}
-
-/** A row of joined buttons, one per value. onPick(value) runs on a click.
- * Returns { element, select(value) }. */
-function createChoice(label, choices, onPick) {
-  const element = document.createElement("span");
-  element.className = "segmented";
-  element.setAttribute("role", "group");
-  element.setAttribute("aria-label", label);
-  const buttons = choices.map(({ value, text, name }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button";
-    button.textContent = text;
-    button.setAttribute("aria-label", name);
-    button.addEventListener("click", () => onPick(value));
-    return { value, button };
-  });
-  element.append(...buttons.map(({ button }) => button));
-  return {
-    element,
-    select(selected) {
-      for (const { value, button } of buttons) {
-        button.setAttribute("aria-pressed", String(value === selected));
-      }
-    },
-  };
 }
 
 /**
@@ -93,7 +66,7 @@ export function createExerciseAudio() {
   seek.setAttribute("aria-label", "Position");
   const time = document.createElement("span");
   time.className = "audio-time";
-  const speedChoice = createChoice(
+  const speedChoice = segmentedControl(
     "Speed",
     SPEEDS.map((value) => ({ value, text: `${value}×`, name: `Speed ${value}` })),
     setSpeed,
@@ -203,7 +176,7 @@ export function createExerciseAudio() {
     exercise = { bookId, page, badge, tracks: badge.tracks, index: 0, failed: false };
     trackChoice = null;
     if (badge.tracks.length > 1) {
-      trackChoice = createChoice(
+      trackChoice = segmentedControl(
         "Track",
         badge.tracks.map((track, index) => ({
           value: index, text: String(track), name: `Track ${track}`,
