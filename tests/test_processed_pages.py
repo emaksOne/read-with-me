@@ -91,15 +91,20 @@ class Book:
         self.id: int = book["id"]
         self.url = f"/api/books/{self.id}/processed-pages"
 
-    def claude_replies(self, lines: list[tuple[str, str]], badges: list[Any] | None = None) -> None:
-        self.claude_replies_with(
-            json.dumps(
-                {
-                    "lines": [{"n": n, "t": t, "k": k} for n, (t, k) in enumerate(lines, 1)],
-                    "badges": badges or [],
-                }
-            )
-        )
+    def claude_replies(
+        self,
+        lines: list[tuple[str, str]],
+        badges: list[Any] | None = None,
+        missed: list[Any] | None = None,
+    ) -> None:
+        """Without missed lines the reply does not mention them at all."""
+        body: dict[str, Any] = {
+            "lines": [{"n": n, "t": t, "k": k} for n, (t, k) in enumerate(lines, 1)],
+            "badges": badges or [],
+        }
+        if missed is not None:
+            body["missed"] = missed
+        self.claude_replies_with(json.dumps(body))
 
     def claude_replies_with(self, reply: str) -> None:
         self.provider.will_reply(TextDelta(reply[:20]), TextDelta(reply[20:]), Done())
@@ -259,6 +264,31 @@ def test_a_mark_found_as_its_own_line_joins_the_line_it_ends(book: Book) -> None
     assert [line["text"] for line in book.process()["lines"]] == ["Ana: Bom dia ___?"]
 
 
+@pytest.mark.parametrize("text", ["Ana: Bom dia", "Ana: Bom dia ___", "Ana: Bom dia ___?"])
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [
+            "\n".join(
+                [printed("Ana: Bom dia", 20, 160), stroke(84, 150, 158), printed("?", 150, 160)]
+            )
+        ]
+    ],
+)
+def test_a_mark_after_a_blank_reported_as_missed_joins_its_line_once(book: Book, text: str) -> None:
+    book.finder.lines = [found("Ana: Bom dia", 20, 80, 160)]
+    book.claude_replies(
+        [(text, "plain")],
+        missed=[missed("___?", 84, 156, 160), missed("___?", 84, 156, 60), missed("", 1, 9, 60)],
+    )
+
+    [line] = book.process()["lines"]
+
+    assert line["text"] == "Ana: Bom dia ___?"
+    assert [run["text"] for run in line["runs"]] == ["Ana: Bom dia", "?"]
+    assert (area(book.image(), 153, WIDTH, 145, 200) == 255).all()
+
+
 @pytest.mark.parametrize(
     "reading",
     [
@@ -367,11 +397,145 @@ def test_badges_give_their_tracks_in_order_and_the_missing_cd_gives_none(book: B
     ]
 
 
+def missed(
+    text: str, x0: float, x1: float, baseline: float, kind: str = "plain", off: float = 0
+) -> dict[str, Any]:
+    """A line Claude reports as missed; its box is `off` points too low and too far right."""
+    left, top, right, bottom = found(text, x0 + off, x1 + off, baseline - off).box
+    return {"t": text, "k": kind, "box": [round(v * 1000) for v in (left, top, right, bottom)]}
+
+
+THREE_LINES = "\n".join(
+    [
+        printed("Ana: Bom dia! Hoje", 20, 160),
+        printed("vou ao mercado.", 44, 148),
+        printed("Diego: Muito bem.", 20, 130),
+    ]
+)
+THREE_LINES_FOUND = [
+    found("Ana: Bom dia! Hoje", 20, 109, 160),
+    found("Diego: Muito bem.", 20, 104, 130),
+]
+THREE_LINES_REPLY = [("Ana: Bom dia! Hoje", "plain"), ("Diego: Muito bem.", "plain")]
+
+
+@pytest.mark.parametrize("pages", [[THREE_LINES]])
+@pytest.mark.parametrize("off", [0, 4, -4])
+def test_a_line_the_recognizer_missed_is_drawn_in_its_place(
+    config: Config, book: Book, off: float
+) -> None:
+    book.finder.lines = THREE_LINES_FOUND
+    book.claude_replies(
+        THREE_LINES_REPLY, missed=[missed("vou ao <b>mercado</b>.", 44, 119, 148, off=off)]
+    )
+
+    lines = book.process()["lines"]
+
+    assert [line["text"] for line in lines] == [
+        "Ana: Bom dia! Hoje",
+        "vou ao mercado.",
+        "Diego: Muito bem.",
+    ]
+    assert all(line["plain"] for line in lines)
+    assert [run["text"] for run in lines[1]["runs"]] == ["vou ao", "mercado", "."]
+    assert lines[1]["runs"][0]["x0"] * WIDTH == pytest.approx(44, abs=1.5)
+    assert lines[1]["runs"][0]["baseline"] * HEIGHT == pytest.approx(HEIGHT - 148, abs=0.7)
+    assert (book.image() == 255).all()
+    assert "Hoje\nvou ao mercado.\nDiego" in book_text(config, book)
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [
+            "\n".join(
+                [
+                    filled(20, 155, 100, 14, (0.0, 0.4, 0.6)),
+                    printed("S", 66, 159, bold=True, color=(1, 1, 1)),
+                    printed("sala verde", 46, 140),
+                ]
+            )
+        ]
+    ],
+)
+def test_a_missed_single_letter_in_a_table_header_is_drawn(book: Book) -> None:
+    book.finder.lines = [found("sala verde", 46, 93, 140)]
+    book.claude_replies([("sala verde", "plain")], missed=[missed("<b>S</b>", 66, 73, 159, off=2)])
+
+    header, word = book.process()["lines"]
+
+    assert (header["text"], header["plain"], word["text"]) == ("S", True, "sala verde")
+    [run] = header["runs"]
+    assert run["x0"] * WIDTH == pytest.approx(66, abs=1)
+    assert run["bold"] is True and run["color"] == "#ffffff"
+    banner = area(book.image(), 22, 118, 157, 167)
+    assert np.abs(banner - banner[0, 0]).max() <= 2
+
+
+@pytest.mark.parametrize("pages", [[THREE_LINES]])
+@pytest.mark.parametrize("off", [0, 4])
+def test_a_missed_line_that_repeats_a_given_one_is_dropped(book: Book, off: float) -> None:
+    book.finder.lines = THREE_LINES_FOUND
+    again = missed("Diego: Muito bem.", 20, 104, 130, off=off)
+    part = missed("Bom dia!", 44, 83, 160, off=off)
+    middle = missed("vou ao mercado.", 44, 119, 148)
+    book.claude_replies(THREE_LINES_REPLY, missed=[again, part, middle, middle])
+
+    lines = book.process()["lines"]
+
+    assert [line["text"] for line in lines] == [
+        "Ana: Bom dia! Hoje",
+        "vou ao mercado.",
+        "Diego: Muito bem.",
+    ]
+    assert all(line["plain"] for line in lines)
+
+
+@pytest.mark.parametrize("pages", [[THREE_LINES]])
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("vou.", "plain"), ("vou ao mercado novo da cidade.", "plain"), ("vou ao mercado.", "hard")],
+)
+def test_a_missed_line_that_does_not_fit_its_ink_keeps_its_pixels(
+    book: Book, text: str, kind: str
+) -> None:
+    book.finder.lines = THREE_LINES_FOUND
+    book.claude_replies(THREE_LINES_REPLY, missed=[missed(text, 44, 119, 148, kind)])
+
+    above, line, below = book.process()["lines"]
+
+    assert (line["text"], line["plain"], line["runs"]) == (text, False, [])
+    assert above["plain"] and below["plain"]
+    kept = (0, WIDTH, 146, 156)
+    assert (area(book.image(), *kept) == area(book.original(), *kept)).all()
+
+
+def test_a_missed_line_never_takes_the_ink_of_another_line(book: Book) -> None:
+    """There is no second "obrigado." on the page: only the one of the last line."""
+    book.finder.lines = GREETING_LINES
+    book.claude_replies(
+        [GREETING_REPLY[0], ("Diego: Muito bem, obrigado.", "hard")],
+        missed=[missed("abrigada.", 102, 147, 130)],
+    )
+
+    lines = book.process()["lines"]
+
+    assert [(line["text"], line["plain"]) for line in lines][-1] == ("abrigada.", False)
+    kept = (0, WIDTH, 120, 145)
+    assert (area(book.image(), *kept) == area(book.original(), *kept)).all()
+
+
 def reply(lines: Any = None, badges: Any = None) -> str:
     good = [{"n": 1, "t": "Ana:", "k": "plain"}, {"n": 2, "t": "Diego:", "k": "plain"}]
     return json.dumps(
         {"lines": good if lines is None else lines, "badges": [] if badges is None else badges}
     )
+
+
+def missing(**changes: Any) -> str:
+    """A reply with one missed line, with these changes."""
+    entry = {"t": "vou ao mercado.", "k": "plain", "box": [100, 100, 200, 150]} | changes
+    return json.dumps(json.loads(reply()) | {"missed": [entry]})
 
 
 def badge(label: Any = "A 7", box: Any = (700, 100, 800, 250)) -> str:
@@ -395,6 +559,11 @@ MALFORMED = {
     "badge outside": badge(box=[900, 100, 1100, 250]),
     "badge without size": badge(box=[700, 100, 700, 250]),
     "badge box of three": badge(box=[700, 100, 800]),
+    "missed is no list": json.dumps(json.loads(reply()) | {"missed": "none"}),
+    "missed without a box": missing(box=None),
+    "missed outside": missing(box=[900, 100, 1100, 150]),
+    "missed of unknown kind": missing(k="soft"),
+    "missed text is no text": missing(t=7),
 }
 
 
