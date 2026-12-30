@@ -1,7 +1,7 @@
 ---
 title: "Processed pages: also draw lines the text recognition missed"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

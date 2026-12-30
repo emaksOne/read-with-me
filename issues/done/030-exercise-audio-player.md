@@ -1,7 +1,7 @@
 ---
 title: "Play exercise audio from the headphone badges"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

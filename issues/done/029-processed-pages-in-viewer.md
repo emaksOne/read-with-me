@@ -1,7 +1,7 @@
 ---
 title: "Viewer: Process button, redrawn pages, selectable text, Original / Processed switch"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

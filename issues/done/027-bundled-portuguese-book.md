@@ -1,7 +1,7 @@
 ---
 title: "Bundled Portuguese book: unpack from the archive, protect from deletion, serve audio"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

@@ -1,7 +1,7 @@
 ---
 title: "Process a page: OCR, Claude correction, cleaned image, saved description"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
