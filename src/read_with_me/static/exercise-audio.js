@@ -63,8 +63,8 @@ function createChoice(label, choices, onPick) {
  */
 export function createExerciseAudio() {
   const audio = new Audio();
-  // The exercise whose player is open: { bookId, page, tracks, index (of the track in use),
-  // failed }, or null.
+  // The exercise whose player is open: { bookId, page, badge, tracks, index (of the track in
+  // use), failed }, or null.
   let exercise = null;
   let speed = 1;
   // By page number: { description, pageView, layer, badges: [{ tracks, button, box }] }.
@@ -200,7 +200,7 @@ export function createExerciseAudio() {
   });
 
   function openPlayer(bookId, page, badge) {
-    exercise = { bookId, page, tracks: badge.tracks, index: 0, failed: false };
+    exercise = { bookId, page, badge, tracks: badge.tracks, index: 0, failed: false };
     trackChoice = null;
     if (badge.tracks.length > 1) {
       trackChoice = createChoice(
@@ -234,9 +234,7 @@ export function createExerciseAudio() {
 
   /** The badge of the page that the player belongs to, if any. */
   function badgeInUse(page) {
-    if (exercise?.page !== page) return undefined;
-    const name = nameOf(exercise.tracks);
-    return pages.get(page)?.badges.find(({ tracks }) => nameOf(tracks) === name);
+    return exercise?.page === page ? exercise.badge : undefined;
   }
 
   function placePlayer() {
@@ -299,8 +297,18 @@ export function createExerciseAudio() {
     shown?.layer.remove();
     pageView.div.append(layer);
     observer.observe(pageView.div, { childList: true });
-    if (badgeInUse(page)) placePlayer();
-    else if (exercise?.page === page) closePlayer(); // its badge is gone
+    if (exercise?.page === page) {
+      // Two exercises of a page can use the same track: the one at the same place goes first.
+      const index = shown.badges.indexOf(exercise.badge);
+      const same = ({ tracks }) => nameOf(tracks) === nameOf(exercise.tracks);
+      const badge = [badges[index], ...badges].find((badge) => badge && same(badge));
+      if (badge) {
+        exercise.badge = badge;
+        placePlayer();
+      } else {
+        closePlayer();
+      }
+    }
     render();
   }
 
