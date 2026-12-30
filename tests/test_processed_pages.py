@@ -193,6 +193,21 @@ def test_a_page_comes_back_with_its_corrected_lines_ready_to_draw(book: Book) ->
     assert book.client.get(f"{book.url}/1").json() == page
 
 
+def test_tags_other_than_bold_and_italic_never_get_into_the_text(book: Book) -> None:
+    book.claude_replies(
+        [
+            ("<b>Ana:</b> Bom dia!<br>Como está<sup>(1)</sup>?", "plain"),
+            ("Diego: <u>Muito</u> bem, 2 < 3 > 1.", "hard"),
+        ]
+    )
+
+    first, second = book.process()["lines"]
+
+    assert first["text"] == "Ana: Bom dia! Como está(1)?"
+    assert first["plain"] is False  # raised characters can't be drawn
+    assert second["text"] == "Diego: Muito bem, 2 < 3 > 1."
+
+
 def test_the_old_text_is_gone_from_the_image_and_the_rest_is_untouched(book: Book) -> None:
     book.finder.lines = GREETING_LINES[:1]
     book.claude_replies(GREETING_REPLY[:1])
@@ -320,6 +335,31 @@ def test_a_line_with_old_ink_left_beside_it_gets_its_pixels_back(book: Book) -> 
 
     assert (line["text"], line["plain"], line["runs"]) == ("Casa", False, [])
     assert (book.image() == book.original()).all()
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [
+            "\n".join(
+                [filled(x, 120, 4, 70, (0.2 + x % 24 / 60, 0.8, 0.3)) for x in range(0, 200, 4)]
+                + [filled(17, bottom, 45, top - bottom, (0.4, 0.17, 0.56))]
+                + [printed("Bom dia!", 20, 160, color=(1, 1, 1))]
+            )
+        ]
+        for bottom, top in ((154, 170), (158, 172), (152, 168))
+    ],
+)
+def test_a_caption_that_fills_its_box_on_a_picture_is_drawn(book: Book) -> None:
+    book.finder.lines = [found("Bom dia!", 20, 59, 160)]
+    book.claude_replies([("Bom dia!", "plain")])
+
+    [line] = book.process()["lines"]
+
+    assert line["plain"] is True
+    assert line["runs"][0]["color"] == "#ffffff"
+    picture = area(book.original(), 64, 190, 125, 185)
+    assert (area(book.image(), 64, 190, 125, 185) == picture).all()
 
 
 @pytest.mark.parametrize(

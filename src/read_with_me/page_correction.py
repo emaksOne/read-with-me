@@ -30,7 +30,8 @@ Reply with one JSON object and nothing else:
 "missed":[{"t":"text","k":"plain","box":[x0,y0,x1,y1]}],\
 "badges":[{"label":"A 7","box":[x0,y0,x1,y1]}]}
 - One entry per given line, in the given order, with its number n.
-- t: the corrected text. Wrap bold words in <b></b> and italic words in <i></i>.
+- t: the corrected text. Wrap bold words in <b></b> and italic words in <i></i>. \
+Wrap raised characters in <sup></sup>. Use no other tags.
 - k: "plain" if the text is horizontal, ordinary type on a uniformly colored background; \
 headings on a solid colored banner or box are plain; "hard" if it is on a photo, tilted, \
 stylized, or anything else. When unsure, "hard".
@@ -54,6 +55,8 @@ like the lines."""
 _BOX_UNITS = 1000
 # "A 7" or "A 25/26": tracks of the first CD.
 _TRACKS_LABEL = re.compile(r"A\s*(\d+(?:\s*/\s*\d+)*)")
+_LINE_BREAK = re.compile(r"<br\s*/?>")
+_OTHER_TAG = re.compile(r"</?(?![bi]>)[a-z]+>")
 # "B 7" or "B 25/26": the second CD, which is not in the archive.
 _MISSING_CD_LABEL = re.compile(r"B\s*\d+(?:\s*/\s*\d+)?")
 
@@ -153,10 +156,20 @@ def _parse(reply: str, line_count: int) -> Correction:
     )
 
 
+def _clean(text: str) -> str:
+    """The text with only its <b> and <i> tags."""
+    return _OTHER_TAG.sub("", _LINE_BREAK.sub(" ", text)).strip()
+
+
+def _is_plain(text: str, kind: str) -> bool:
+    """Raised characters are never redrawn: they would come out in the size of the others."""
+    return kind == "plain" and "<sup>" not in text
+
+
 def _parse_line(entry: Any) -> tuple[int, CorrectedLine]:
     match entry:
         case {"n": int(number), "t": str(text), "k": "plain" | "hard" as kind}:
-            return number, CorrectedLine(text.strip(), plain=kind == "plain")
+            return number, CorrectedLine(_clean(text), _is_plain(text, kind))
     raise ValueError("a line has an unexpected form")
 
 
@@ -164,7 +177,7 @@ def _parse_missed_line(entry: Any) -> MissedLine:
     match entry:
         case {"t": str(text), "k": "plain" | "hard" as kind, "box": [x0, y0, x1, y1]}:
             box = _parse_box([x0, y0, x1, y1], "a missed line")
-            return MissedLine(text.strip(), kind == "plain", box)
+            return MissedLine(_clean(text), _is_plain(text, kind), box)
     raise ValueError("a missed line has an unexpected form")
 
 

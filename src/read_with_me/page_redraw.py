@@ -388,7 +388,7 @@ def _give_up_lines_with_old_ink(page: PagePixels, lines: Sequence[_PrintedLine])
 
 def _has_old_ink(page: PagePixels, cleaned: Pixels, fit: Fit) -> bool:
     size = fit.size
-    rows = slice(max(int(fit.baseline - 0.8 * size), 0), int(fit.baseline + 0.32 * size))
+    rows = _rows_of_background(cleaned, fit)
 
     def seen(x0: int, x1: int) -> NDArray[np.float64]:
         return contrast(cleaned[rows, x0:x1], fit.background)
@@ -405,9 +405,29 @@ def _has_old_ink(page: PagePixels, cleaned: Pixels, fit: Fit) -> bool:
     reach = int(0.5 * size)
     for x0, x1 in ((max(fit.x0 - reach, 0), fit.x0), (fit.x1, min(fit.x1 + reach, page.width))):
         other = page.rules[rows, x0:x1] | page.protected[rows, x0:x1]
-        if ((seen(x0, x1) > 60) & ~other).sum() > 0.03 * size**2:
+        old_ink = (seen(x0, x1) > 60) & ~other
+        # A column in another color from top to bottom, which no letter has, is the edge of
+        # the box that the text is printed on. What is behind it is not part of the line.
+        edges = np.where((seen(x0, x1) > INK_CONTRAST).mean(axis=0) > 0.95)[0]
+        if len(edges):
+            old_ink = old_ink[:, edges[-1] + 1 :] if x1 == fit.x0 else old_ink[:, : edges[0]]
+        if old_ink.sum() > 0.03 * size**2:
             return True
     return False
+
+
+def _rows_of_background(cleaned: Pixels, fit: Fit) -> slice:
+    """The rows of the line, from accents to the tails of letters, up to the edges of the
+    box that the text is printed on: rows in another color all along the line."""
+    top = max(int(fit.baseline - 0.8 * fit.size), 0)
+    bottom = int(fit.baseline + 0.32 * fit.size)
+    seen = contrast(cleaned[top:bottom, fit.x0 : fit.x1], fit.background)
+    edges = top + np.where((seen > INK_CONTRAST).mean(axis=1) > 0.95)[0]
+    above = edges[edges < fit.baseline - 0.6 * fit.size]
+    below = edges[edges > fit.baseline]
+    return slice(
+        int(above[-1]) + 1 if len(above) else top, int(below[0]) if len(below) else bottom
+    )
 
 
 # --- describing the result ---
