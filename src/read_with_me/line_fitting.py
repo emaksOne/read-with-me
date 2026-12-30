@@ -9,6 +9,7 @@ Lengths called "points" are PDF points; all others are pixels of the rendered pa
 """
 
 from collections.abc import Sequence
+from copy import copy
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -104,6 +105,12 @@ class PagePixels:
                 max(int(top * self.height) - 3, 0) : int(bottom * self.height) + 4,
                 max(int(left * self.width) - 3, 0) : int(right * self.width) + 4,
             ] = True
+
+    def without(self, taken: Mask) -> "PagePixels":
+        """The same page with these pixels protected too: no line can use their ink."""
+        page = copy(self)
+        page.protected = self.protected | taken
+        return page
 
 
 def contrast(pixels: Pixels, background: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -298,9 +305,11 @@ def fit_words(
     tokens: Sequence[Token],
     placed: Sequence[int],
     sizes: Sequence[float] | None = None,
+    check_letters: bool = False,
 ) -> Fit:
     """Matches the words with these indices in tokens to the ink in the box. With sizes,
-    only these font sizes are tried, and the ink must match well. Raises NotDrawable."""
+    only these font sizes are tried, and the ink must match well. With check_letters, single
+    letters must have the right height too. Raises NotDrawable."""
     region = _look_at(page, box, margin)
     words = [word for index in placed if (word := tokens[index]) is not None]
     columns = np.where(region.ink.any(axis=0))[0]
@@ -312,7 +321,7 @@ def fit_words(
     _check_not_cut(page, region, spans)
     size = _size_of(spans, words)
     spans = [_with_first_sliver(region, columns, spans[0], size), *spans[1:]]
-    _check_heights(region, spans, words, size)
+    _check_heights(region, spans, words, size, check_letters)
     return Fit(
         words=[
             PlacedWord(
@@ -407,7 +416,11 @@ def _ink_rows(region: _Region, span: Span) -> tuple[int, int]:
 
 
 def _check_heights(
-    region: _Region, spans: Sequence[Span], words: Sequence[Word], size: float
+    region: _Region,
+    spans: Sequence[Span],
+    words: Sequence[Word],
+    size: float,
+    check_letters: bool,
 ) -> None:
     """Letters as wide as expected but with another height are other letters."""
     ratios = []
@@ -420,7 +433,10 @@ def _check_heights(
             height_ratio = (bottom - top + 2) / (expected.height + 2)
             if not (0.4 < width_ratio < 1.9 and 0.4 < height_ratio < 1.9):
                 raise NotDrawable("a mark looks different")
-    telling = np.array(ratios)[_telling(spans, words)]
+    is_telling = _telling(spans, words)
+    if check_letters:
+        is_telling |= np.array([not is_mark(word) for word in words])
+    telling = np.array(ratios)[is_telling]
     if len(telling) and (
         telling.max() > 1.8 or np.median(telling) > 1.55 or telling.min() < 0.65
     ):

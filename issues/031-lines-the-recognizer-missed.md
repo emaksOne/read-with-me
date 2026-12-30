@@ -23,9 +23,9 @@ Vision sometimes misses a short line completely, usually the second line of a se
 
 ## Acceptance criteria
 
-- [ ] Through the HTTP API: a missed line is drawn, takes its place in the text, a repeated one is dropped, a malformed one is refused, one that doesn't fit its ink is hard
-- [ ] Page 47: both lines and "Mas... que dia é hoje?" are sharp and selectable; page 84: "S" and "Z"
-- [ ] Pages 18, 22 and 52 are not worse than before
+- [x] Through the HTTP API: a missed line is drawn, takes its place in the text, a repeated one is dropped, a malformed one is refused, one that doesn't fit its ink is hard
+- [x] Page 47: both lines and "Mas... que dia é hoje?" are sharp and selectable; page 84: "S" and "Z"
+- [x] Pages 18, 22 and 52 are not worse than before
 
 ## Blocked by
 
