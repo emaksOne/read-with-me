@@ -1,7 +1,7 @@
 ---
 title: "Upgrade claude-agent-sdk so chats use the latest Claude models"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

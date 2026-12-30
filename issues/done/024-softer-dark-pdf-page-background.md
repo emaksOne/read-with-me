@@ -1,7 +1,7 @@
 ---
 title: "Softer PDF page background in dark mode"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
