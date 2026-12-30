@@ -108,6 +108,16 @@ def _split_pages(text: str, page_count: int) -> list[str]:
     return pages
 
 
+def replace_page_text(text: str, page: int, page_text: str) -> str:
+    """The text of a book with the text of one page replaced; the rest stays as it is."""
+    headers = list(_PAGE_HEADER.finditer(text))
+    at = next(index for index, header in enumerate(headers) if int(header[1]) == page)
+    end = headers[at + 1].start() if at + 1 < len(headers) else len(text)
+    # A line that looks like a page header must not become one.
+    body = _PAGE_HEADER.sub(lambda header: " " + header[0], page_text.strip() + "\n")
+    return f"{text[: headers[at].end()]}{body}\n{text[end:]}"
+
+
 def _bookmark_table_of_contents(storage: Storage, book: Book, page_texts: list[str]) -> None:
     """Adds the default `table-content` bookmark if the book has a contents page. Never
     raises: on failure the book stays unchecked and the start-up back-fill retries it."""

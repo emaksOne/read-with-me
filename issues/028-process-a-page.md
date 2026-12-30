@@ -52,11 +52,11 @@ Boxes are [left, top, right, bottom]. x values are fractions of the page width, 
 
 ## Acceptance criteria
 
-- [ ] All processing cases of the spec's testing section pass through the HTTP API with FakeProvider and a fake line finder
-- [ ] A stylistic mix (bold name, red number) comes back as separate runs
-- [ ] Text that does not fit the ink on the page is hard and its pixels are untouched
-- [ ] A live test (off by default) processes a generated page with real OCR and Claude
-- [ ] Pages 18, 22, 27, 40, 84 and 115 of the real book look like the approved images
+- [x] All processing cases of the spec's testing section pass through the HTTP API with FakeProvider and a fake line finder
+- [x] A stylistic mix (bold name, red number) comes back as separate runs
+- [x] Text that does not fit the ink on the page is hard and its pixels are untouched
+- [x] A live test (off by default) processes a generated page with real OCR and Claude
+- [x] Pages 18, 22, 27, 40, 84 and 115 of the real book look like the approved images
 
 ## Blocked by
 

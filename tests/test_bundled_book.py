@@ -2,7 +2,6 @@
 
 import logging
 import shutil
-import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,27 +14,12 @@ from read_with_me.app import create_app
 from read_with_me.bundled_book import MARKER_FILENAME
 from read_with_me.config import Config
 from read_with_me.storage import Storage
+from tests.bundled_book_helpers import archive_entries, track_bytes, write_archive
 from tests.fake_provider import FakeProvider
 from tests.pdf_fixtures import image_only_pdf
 
 BOOK = image_only_pdf(page_count=3)
 OTHER_BOOK = BOOK.replace(b"0 0 612 792", b"0 0 612 791")
-
-
-def track_bytes(track: int) -> bytes:
-    return b"ID3 track %d " % track * 50
-
-
-def archive_entries() -> dict[str, bytes]:
-    """A complete archive: the book and its 72 tracks."""
-    return {"book.pdf": BOOK} | {f"audio/{n:02}.mp3": track_bytes(n) for n in range(1, 73)}
-
-
-def write_archive(config: Config, entries: dict[str, bytes]) -> None:
-    config.data_dir.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(config.data_dir / "portuguese-book.zip", "w") as archive:
-        for name, data in entries.items():
-            archive.writestr(name, data)
 
 
 @contextmanager
@@ -53,7 +37,7 @@ def stored_pdf(config: Config, book_id: int) -> Path:
 
 
 def test_first_start_adds_the_book(config: Config) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
 
     with started(config) as client:
         [book] = client.get("/api/books").json()
@@ -77,7 +61,7 @@ def test_without_the_archive_the_app_starts_without_the_book(
 def test_an_incomplete_archive_is_logged_and_adds_nothing(
     config: Config, caplog: pytest.LogCaptureFixture
 ) -> None:
-    entries = archive_entries()
+    entries = archive_entries(BOOK)
     del entries["audio/41.mp3"]
     write_archive(config, entries)
 
@@ -92,7 +76,7 @@ def test_an_incomplete_archive_is_logged_and_adds_nothing(
 def test_a_damaged_archive_is_logged_and_adds_nothing(
     config: Config, caplog: pytest.LogCaptureFixture, damage: str
 ) -> None:
-    write_archive(config, archive_entries() | ({"book.pdf": b"junk"} if damage == "bad pdf" else {}))
+    write_archive(config, archive_entries(BOOK) | ({"book.pdf": b"junk"} if damage == "bad pdf" else {}))
     path = config.data_dir / "portuguese-book.zip"
     content = path.read_bytes()
     if damage == "not a zip":
@@ -115,7 +99,7 @@ def test_only_the_expected_entries_are_unpacked(config: Config) -> None:
         "audio/73.mp3": b"x",
         "../escaped.txt": b"x",
     }
-    write_archive(config, extra | archive_entries())
+    write_archive(config, extra | archive_entries(BOOK))
 
     with started(config) as client:
         assert len(client.get("/api/books").json()) == 1
@@ -126,7 +110,7 @@ def test_only_the_expected_entries_are_unpacked(config: Config) -> None:
 
 
 def test_the_second_start_adds_nothing_and_does_not_read_the_pdf_again(config: Config) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
     # Reading the PDF again would show that it no longer matches the archive.
@@ -140,7 +124,7 @@ def test_the_second_start_adds_nothing_and_does_not_read_the_pdf_again(config: C
 def test_once_set_up_the_book_does_not_need_the_archive(
     config: Config, caplog: pytest.LogCaptureFixture, archive: bytes | None
 ) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
     path = config.data_dir / "portuguese-book.zip"
@@ -169,7 +153,7 @@ def test_an_identical_copy_is_adopted_with_its_chats_bookmarks_and_position(
         bookmarks = client.get(f"/api/books/{mine['id']}/bookmarks").json()
         assert [bookmark["label"] for bookmark in bookmarks] == ["verbs | page 3"]
         assert before["bundled"] is False
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
 
     with started(config) as client:
         books = {book["id"]: book for book in client.get("/api/books").json()}
@@ -179,7 +163,7 @@ def test_an_identical_copy_is_adopted_with_its_chats_bookmarks_and_position(
 
 
 def test_a_book_deleted_outside_this_version_is_added_again(config: Config) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
     storage = Storage(config.data_dir)
@@ -196,7 +180,7 @@ def test_a_book_deleted_outside_this_version_is_added_again(config: Config) -> N
 @pytest.mark.parametrize("missing", ["audio/40.mp3", "book.pdf", ""])
 def test_an_interrupted_first_start_is_repaired(config: Config, missing: str) -> None:
     """The app was killed before it wrote one of the files, or ("") the book's directory."""
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
     directory = stored_pdf(config, book["id"]).parent
@@ -215,7 +199,7 @@ def test_an_interrupted_first_start_is_repaired(config: Config, missing: str) ->
 
 
 def test_the_bundled_book_cannot_be_deleted_but_others_can(config: Config) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
         other = upload(client, OTHER_BOOK, "other.pdf")
@@ -233,7 +217,7 @@ def test_the_bundled_book_cannot_be_deleted_but_others_can(config: Config) -> No
 
 
 def test_audio_tracks_are_served_whole_and_in_ranges(config: Config) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
 
@@ -249,7 +233,7 @@ def test_audio_tracks_are_served_whole_and_in_ranges(config: Config) -> None:
 
 
 def test_unknown_tracks_and_other_books_have_no_audio(config: Config) -> None:
-    write_archive(config, archive_entries())
+    write_archive(config, archive_entries(BOOK))
     with started(config) as client:
         [book] = client.get("/api/books").json()
         other = upload(client, OTHER_BOOK, "other.pdf")

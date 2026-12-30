@@ -19,7 +19,10 @@ from read_with_me.chats_api import router as chats_router
 from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
 from read_with_me.highlights_api import router as highlights_router
-from read_with_me.ingestion import backfill_table_of_contents
+from read_with_me.ingestion import backfill_table_of_contents, book_dir
+from read_with_me.line_finder import LineFinder, find_lines_with_vision
+from read_with_me.processed_pages import ProcessedPages
+from read_with_me.processed_pages_api import router as processed_pages_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
@@ -28,8 +31,13 @@ from read_with_me.translate_api import router as translate_router
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
-    """The app; provider defaults to Claude through the reader's subscription."""
+def create_app(
+    config: Config,
+    provider: ChatProvider | None = None,
+    find_lines: LineFinder = find_lines_with_vision,
+) -> FastAPI:
+    """The app; provider defaults to Claude through the reader's subscription, and lines of
+    text on a page image are found by macOS."""
     chat_provider = provider if provider is not None else ClaudeProvider()
 
     @asynccontextmanager
@@ -40,6 +48,13 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
         app.state.bundled_book_id = set_up_bundled_book(
             storage, app.state.books_dir, config.data_dir / ARCHIVE_FILENAME
         )
+        app.state.processed_pages = (
+            ProcessedPages(book_dir(app.state.books_dir, app.state.bundled_book_id))
+            if app.state.bundled_book_id is not None
+            else None
+        )
+        app.state.pages_in_progress = set()
+        app.state.find_lines = find_lines
         app.state.default_model = config.default_model
         chat_service = ChatService(
             storage, chat_provider, app.state.books_dir, web_search=config.web_search
@@ -83,6 +98,7 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app.include_router(highlights_router)
     app.include_router(bookmarks_router)
     app.include_router(translate_router)
+    app.include_router(processed_pages_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

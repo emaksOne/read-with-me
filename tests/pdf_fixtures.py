@@ -13,6 +13,43 @@ def image_only_pdf(page_count: int = 2, title: str | None = None) -> bytes:
     return _build([_image_page() for _ in range(page_count)], title)
 
 
+def drawn_pdf(pages: list[str], size: tuple[int, int]) -> bytes:
+    """A PDF of drawings: each page is made of the operators that `printed`, `stroke` and
+    `filled` return, joined with newlines."""
+    resources = (
+        b"<< /Font << "
+        b"/F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> "
+        b"/F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "
+        b"/Encoding /WinAnsiEncoding >> >> >>"
+    )
+    return _build([(page.encode("cp1252"), resources) for page in pages], None, size)
+
+
+Color = tuple[float, float, float]
+BLACK: Color = (0, 0, 0)
+
+
+def printed(
+    text: str, x: float, baseline: float, size: float = 10, bold: bool = False, color: Color = BLACK
+) -> str:
+    """Draws text; baseline is counted from the bottom of the page, as in all PDFs."""
+    red, green, blue = color
+    return (
+        f"BT {red} {green} {blue} rg /{'F2' if bold else 'F1'} {size} Tf "
+        f"{x} {baseline} Td ({_escape(text)}) Tj ET"
+    )
+
+
+def stroke(x0: float, x1: float, y: float, width: float = 0.7) -> str:
+    """Draws a thin black horizontal line, like a blank to fill in."""
+    return f"0 0 0 RG {width} w {x0} {y} m {x1} {y} l S"
+
+
+def filled(x: float, y: float, width: float, height: float, color: Color) -> str:
+    red, green, blue = color
+    return f"{red} {green} {blue} rg {x} {y} {width} {height} re f"
+
+
 def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
@@ -31,7 +68,9 @@ def _image_page() -> tuple[bytes, bytes]:
     return b"q 468 0 0 648 72 72 cm /Im1 Do Q", b"<< /XObject << /Im1 %(image)d 0 R >> >>"
 
 
-def _build(pages: list[tuple[bytes, bytes]], title: str | None) -> bytes:
+def _build(
+    pages: list[tuple[bytes, bytes]], title: str | None, size: tuple[int, int] = (612, 792)
+) -> bytes:
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -53,8 +92,8 @@ def _build(pages: list[tuple[bytes, bytes]], title: str | None) -> bytes:
         stream = add(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
         kids.append(
             add(
-                b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] "
-                b"/Resources %s /Contents %d 0 R >>" % (pages_obj, resources, stream)
+                b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] "
+                b"/Resources %s /Contents %d 0 R >>" % (pages_obj, *size, resources, stream)
             )
         )
     objects[catalog - 1] = b"<< /Type /Catalog /Pages %d 0 R >>" % pages_obj
