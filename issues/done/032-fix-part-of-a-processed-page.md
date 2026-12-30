@@ -1,12 +1,12 @@
 ---
 title: "Fix processed: process a selected area of a page again"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
 
-done/026-portuguese-book-spec.md, follow-up to 028, 029 and 031. Branch `portuguese-book` only, never `main`. The spec's decisions, testing rules and out-of-scope list apply here.
+026-portuguese-book-spec.md, follow-up to 028, 029 and 031. Branch `portuguese-book` only, never `main`. The spec's decisions, testing rules and out-of-scope list apply here.
 
 ## Problem
 
