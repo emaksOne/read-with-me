@@ -43,6 +43,13 @@ def book_dir(books_dir: Path, book_id: int) -> Path:
     return books_dir / str(book_id)
 
 
+def write_atomically(path: Path, data: bytes) -> None:
+    """Writes the file under a temporary name, then renames it: it is there whole or not at all."""
+    part = path.with_name(path.name + ".part")
+    part.write_bytes(data)
+    part.replace(path)
+
+
 def ingest(storage: Storage, books_dir: Path, data: bytes, filename: str) -> Book:
     """Validate and store an uploaded PDF. Raises NotAPdfError for anything else."""
     parsed = _parse(data, filename)
@@ -55,13 +62,25 @@ def ingest(storage: Storage, books_dir: Path, data: bytes, filename: str) -> Boo
     directory = book_dir(books_dir, book.id)
     try:
         directory.mkdir(parents=True, exist_ok=False)
-        (directory / PDF_FILENAME).write_bytes(data)
-        (directory / TEXT_FILENAME).write_text(_page_marked_text(parsed.page_texts), "utf-8")
+        _write_files(directory, data, parsed.page_texts)
     except BaseException:
         remove_book(storage, books_dir, book.id)
         raise
     _bookmark_table_of_contents(storage, book, parsed.page_texts)
     return book
+
+
+def restore_files(books_dir: Path, book: Book, data: bytes) -> None:
+    """Writes the files of a book that has a record but whose adding was cut short."""
+    directory = book_dir(books_dir, book.id)
+    directory.mkdir(parents=True, exist_ok=True)
+    _write_files(directory, data, _parse(data, book.filename).page_texts)
+
+
+def _write_files(directory: Path, data: bytes, page_texts: list[str]) -> None:
+    """The PDF goes last: a book that has it has everything."""
+    write_atomically(directory / TEXT_FILENAME, _page_marked_text(page_texts).encode("utf-8"))
+    write_atomically(directory / PDF_FILENAME, data)
 
 
 def backfill_table_of_contents(storage: Storage, books_dir: Path) -> None:

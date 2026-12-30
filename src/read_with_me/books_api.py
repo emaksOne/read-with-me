@@ -1,5 +1,6 @@
 """HTTP routes for the library: thin layer over ingestion and storage."""
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
@@ -7,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
+from read_with_me.bundled_book import TRACKS, audio_path
 from read_with_me.ingestion import PDF_FILENAME, NotAPdfError, book_dir, ingest, remove_book
 from read_with_me.storage import (
     UNSET,
@@ -28,10 +30,11 @@ class BookOut(BaseModel):
     last_page: int
     active_chat_id: int | None
     created_at: str
+    bundled: bool
 
     @classmethod
-    def of(cls, book: Book) -> "BookOut":
-        return cls.model_validate(book, from_attributes=True)
+    def of(cls, book: Book, request: Request) -> "BookOut":
+        return cls(**asdict(book), bundled=_is_bundled(request, book.id))
 
 
 def _storage(request: Request) -> Storage:
@@ -42,6 +45,11 @@ def _storage(request: Request) -> Storage:
 def _books_dir(request: Request) -> Path:
     books_dir: Path = request.app.state.books_dir
     return books_dir
+
+
+def _is_bundled(request: Request, book_id: int) -> bool:
+    bundled_book_id: int | None = request.app.state.bundled_book_id
+    return book_id == bundled_book_id
 
 
 def _get_book(request: Request, book_id: int) -> Book:
@@ -59,17 +67,17 @@ def add_book(request: Request, file: Annotated[UploadFile, File()]) -> BookOut:
         book = ingest(_storage(request), _books_dir(request), file.file.read(), filename)
     except NotAPdfError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
-    return BookOut.of(book)
+    return BookOut.of(book, request)
 
 
 @router.get("")
 def list_books(request: Request) -> list[BookOut]:
-    return [BookOut.of(book) for book in _storage(request).list_books()]
+    return [BookOut.of(book, request) for book in _storage(request).list_books()]
 
 
 @router.get("/{book_id}")
 def get_book(request: Request, book_id: int) -> BookOut:
-    return BookOut.of(_get_book(request, book_id))
+    return BookOut.of(_get_book(request, book_id), request)
 
 
 class BookPatch(BaseModel):
@@ -101,11 +109,16 @@ def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     if book is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
-    return BookOut.of(book)
+    return BookOut.of(book, request)
 
 
 @router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_book(request: Request, book_id: int) -> None:
+    if _is_bundled(request, book_id):
+        title = _get_book(request, book_id).title
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"“{title}” comes with the app and cannot be deleted."
+        )
     if not remove_book(_storage(request), _books_dir(request), book_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
 
@@ -119,3 +132,10 @@ def get_book_file(request: Request, book_id: int) -> FileResponse:
         filename=book.filename,
         content_disposition_type="inline",
     )
+
+
+@router.get("/{book_id}/audio/{track}")
+def get_audio_track(request: Request, book_id: int, track: int) -> FileResponse:
+    if not _is_bundled(request, book_id) or track not in TRACKS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio track not found.")
+    return FileResponse(audio_path(_books_dir(request), book_id, track), media_type="audio/mpeg")

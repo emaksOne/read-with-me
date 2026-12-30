@@ -30,12 +30,12 @@ For the bundled book the library shows no delete button and no "no text layer" n
 
 ## Acceptance criteria
 
-- [ ] First start adds the book; the second start adds nothing and does not read the PDF again
-- [ ] An identical existing copy is adopted with its chats, bookmarks and reading position
-- [ ] Missing, damaged and incomplete archives do not stop the app
-- [ ] The bundled book cannot be deleted; others can
-- [ ] Audio: full request, range request, unknown track, other book
-- [ ] No database schema change
+- [x] First start adds the book; the second start adds nothing and does not read the PDF again
+- [x] An identical existing copy is adopted with its chats, bookmarks and reading position
+- [x] Missing, damaged and incomplete archives do not stop the app
+- [x] The bundled book cannot be deleted; others can
+- [x] Audio: full request, range request, unknown track, other book
+- [x] No database schema change
 
 ## Blocked by
 

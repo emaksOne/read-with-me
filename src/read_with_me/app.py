@@ -6,12 +6,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import RequestResponseEndpoint
 
 from read_with_me.artifacts_api import router as artifacts_router
 from read_with_me.bookmarks_api import router as bookmarks_router
 from read_with_me.books_api import router as books_router
+from read_with_me.bundled_book import ARCHIVE_FILENAME, set_up_bundled_book
 from read_with_me.chat_service import ChatService
 from read_with_me.chats_api import router as chats_router
 from read_with_me.claude_provider import ClaudeProvider
@@ -35,6 +37,9 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
         storage = Storage(config.data_dir)
         app.state.storage = storage
         app.state.books_dir = config.data_dir / "books"
+        app.state.bundled_book_id = set_up_bundled_book(
+            storage, app.state.books_dir, config.data_dir / ARCHIVE_FILENAME
+        )
         app.state.default_model = config.default_model
         chat_service = ChatService(
             storage, chat_provider, app.state.books_dir, web_search=config.web_search
@@ -62,7 +67,9 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app = FastAPI(title="Read With Me", lifespan=lifespan)
 
     @app.middleware("http")
-    async def revalidate_frontend(request, call_next):
+    async def revalidate_frontend(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
         # Frontend files are always revalidated, so edits show up on a plain reload.
         response = await call_next(request)
         if not request.url.path.startswith("/api/"):

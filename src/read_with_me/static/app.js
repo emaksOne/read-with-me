@@ -262,21 +262,24 @@ function renderBooks(books) {
       title.textContent = book.title;
       title.title = book.title;
       button.append(title);
-      if (!book.has_text_layer) {
+      if (!book.has_text_layer && !book.bundled) {
         const notice = document.createElement("span");
         notice.className = "book-notice";
         notice.textContent = NO_TEXT_NOTICE;
         button.append(notice);
       }
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "book-delete";
-      remove.textContent = "×";
-      remove.title = "Delete book";
-      remove.setAttribute("aria-label", `Delete “${book.title}”`);
-      remove.addEventListener("click", () => deleteBook(book));
       item.className = "book-item";
-      item.append(button, remove);
+      item.append(button);
+      if (!book.bundled) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "book-delete";
+        remove.textContent = "×";
+        remove.title = "Delete book";
+        remove.setAttribute("aria-label", `Delete “${book.title}”`);
+        remove.addEventListener("click", () => deleteBook(book));
+        item.append(remove);
+      }
       return item;
     }),
   );
