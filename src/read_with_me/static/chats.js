@@ -27,7 +27,7 @@ async function request(url, options = {}) {
 /**
  * Wires the chat tabs to their DOM. onActiveChange(chatId | null) runs whenever a
  * different chat (or none) becomes active. Returns { open(bookId), close(), refresh(),
- * ensureChat() }.
+ * ensureChat(), addChat(), activate(chatId), snapshot() }.
  */
 export function createChats(elements) {
   const {
@@ -164,7 +164,8 @@ export function createChats(elements) {
 
   // The latest load of a book's chats, settled once it is done (or failed).
   let ready = Promise.resolve();
-  // A chat being created for ensureChat(), so two quick calls make only one.
+  // A chat being created by addChat(), which ensureChat() waits for: two quick calls
+  // make only one.
   let creating = null;
 
   function open(id) {
@@ -237,18 +238,45 @@ export function createChats(elements) {
   }
 
   /**
-   * The active chat's id, once the book's chats are loaded; if the book has none, a
-   * new chat is made active first. Resolves to null if no book is open or that failed.
+   * The active chat's id, once the book's chats are loaded and any chat being added is
+   * there; if the book has none, a new chat is made active first. Resolves to null if no
+   * book is open or that failed.
    */
   async function ensureChat() {
     const token = generation;
     await ready;
+    await creating;
     if (token !== generation || bookId === null || !loaded) return null;
     if (activeId !== null) return activeId;
-    creating ??= createChat({ focus: false }).finally(() => {
-      creating = null;
+    return creating ?? addChat();
+  }
+
+  /**
+   * Makes a new chat active without moving focus to its tab. Resolves to its id, or null
+   * if that failed.
+   */
+  function addChat() {
+    const added = createChat({ focus: false }).finally(() => {
+      if (creating === added) creating = null;
     });
-    return creating;
+    creating = added;
+    return added;
+  }
+
+  /** Makes the chat active. Returns its id, or null (and says so) if it is gone. */
+  function activate(chatId) {
+    if (!chats.some((chat) => chat.id === chatId)) {
+      showError("That chat no longer exists.");
+      return null;
+    }
+    select(chatId);
+    return chatId;
+  }
+
+  /** The open book's chats in tab order, or null while they are not loaded. */
+  function snapshot() {
+    if (!loaded) return null;
+    return { activeId, chats: chats.map(({ id, title }) => ({ id, title })) };
   }
 
   /**
@@ -392,5 +420,5 @@ export function createChats(elements) {
   newButton.addEventListener("click", () => createChat());
 
   render();
-  return { open, close, refresh, ensureChat };
+  return { open, close, refresh, ensureChat, addChat, activate, snapshot };
 }
