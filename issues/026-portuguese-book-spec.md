@@ -167,11 +167,12 @@ Boxes are fractions of the page size, as highlights already are. The book's extr
 - The archive is `data/portuguese-book.zip`: `book.pdf` and `audio/01.mp3` ... `audio/72.mp3`.
 - The working prototype and its images are in `data/portuguese-prototype/` (not in git). `scripts/redraw.py` and `scripts/correct.py` hold the approved algorithm and prompt.
 - What made the redraw reliable: words are placed by matching the line's ink to the font's own word widths; ink belongs to a line by connected letter shapes, not by box; a line whose ink does not fit its text keeps its pixels; after cleaning, old ink left around a redrawn line also makes it keep its pixels.
+- Vision misses some short lines completely (page 47: "certeza?"). Claude reports them with their text and box; the pixel checks apply to them like to any line. (Ticket 031.)
 - Known limits, accepted: tilted text stays as scanned; single letters OCR misses (table headers "S", "Z") stay as scanned.
 
 ## Tickets
 
-027 bundled book → 028 page processing → 029 viewer → 030 audio player
+027 bundled book → 028 page processing → 029 viewer → 030 audio player; 031 missed lines after 028
 
 ## Out of Scope
 
