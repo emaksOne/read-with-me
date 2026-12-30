@@ -57,7 +57,8 @@ const viewer = createViewer({
   zoomOut: document.getElementById("zoom-out"),
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
-  onAddSelection: (passage) => addToChat(passage),
+  getAddTargets: () => addTargets(), // runs on a selection, after chats exists
+  onAddSelection: (passage, activateChat) => addToChat(passage, activateChat),
   onPageChange: (page) => bookmarks.setPage(page),
 });
 createTheme({
@@ -163,12 +164,33 @@ function rememberedBookId() {
 }
 
 /**
- * Adds a passage or a screenshot from the book to the active chat (made first if the
- * book has none).
+ * The chats a passage from the book can go to, the default first, as menu options. Each
+ * value is a function that makes its chat active and resolves to its id, or null if
+ * that failed.
  */
-async function addToChat(artifact) {
+function addTargets() {
+  const currentChat = { label: "current chat", value: () => chats.ensureChat() };
+  const open = chats.snapshot();
+  if (open === null) return [currentChat]; // still loading, or the load failed
+  if (open.chats.length === 0) {
+    // ensureChat() makes the first chat, only once however quickly passages are added.
+    return [{ label: "new chat", value: () => chats.ensureChat() }];
+  }
+  const others = open.chats.filter((chat) => chat.id !== open.activeId);
+  return [
+    currentChat,
+    { label: "new chat", value: () => chats.addChat() },
+    ...others.map(({ id, title }) => ({ label: title, title, value: () => chats.activate(id) })),
+  ];
+}
+
+/**
+ * Adds a passage or a screenshot from the book to the chat activateChat() makes active: by
+ * default the one already active (made first if the book has none).
+ */
+async function addToChat(artifact, activateChat = () => chats.ensureChat()) {
   layout.show("chat");
-  const chatId = await chats.ensureChat();
+  const chatId = await activateChat();
   if (chatId !== null) await conversation.addArtifact(chatId, artifact);
 }
 

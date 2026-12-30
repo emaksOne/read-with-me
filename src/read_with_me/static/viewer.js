@@ -9,6 +9,7 @@ import {
 } from "./vendor/pdfjs/pdf_viewer.mjs";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
+import { createChoiceMenu } from "./menu.js";
 import { createTranslateMenu, createTranslation, sentenceAround } from "./translate.js";
 import { isMac } from "./layout.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
@@ -148,36 +149,42 @@ function fixGapSelection(container) {
 }
 
 /**
- * The popup next to a text selection, its options stacked: "Add to chat", "Highlight"
- * (which opens a color choice) and "Translate to" (a dropdown of languages): shown on mouseup over the text layer while text is
- * selected, hidden once the selection clears or the reader clicks elsewhere.
- * onAdd({ text, page }) gets the passage and the page its selection starts on;
+ * The popup next to a text selection, its options stacked: "Add to" (a dropdown of
+ * chats), "Highlight" (which opens a color choice) and "Translate to" (a dropdown of
+ * languages): shown on mouseup over the text layer while text is selected, hidden once
+ * the selection clears or the reader clicks elsewhere.
+ * getAddTargets() returns the "Add to" options, { label, value, title? }, default first; it
+ * runs each time the popup opens. onAdd({ text, page }, value) gets the passage, the
+ * page its selection starts on and the value of the target chosen;
  * onHighlight(range, color) the selection's range and the chosen color;
  * onTranslate({ text, range, rect, target }) the passage, its range, where the popup
  * hung and the target language code.
  * Returns { hide() }.
  */
-function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
+function createSelectionPopup(container, getAddTargets, onAdd, onHighlight, onTranslate) {
   const popup = document.createElement("div");
   popup.className = "selection-popup";
   popup.hidden = true;
   const actions = document.createElement("div");
   actions.className = "selection-actions";
-  const addButton = document.createElement("button");
-  addButton.type = "button";
-  addButton.className = "menu-item";
-  addButton.textContent = "Add to chat";
+  let defaultTarget = null; // the value of the target "Add to" uses
+  const addMenu = createChoiceMenu({
+    action: "Add to",
+    onAction: () => add(defaultTarget),
+    onPick: (target) => add(target),
+    onResize: () => place(),
+  });
   const highlightButton = document.createElement("button");
   highlightButton.type = "button";
   highlightButton.className = "menu-item";
   highlightButton.textContent = "Highlight";
   const translateMenu = createTranslateMenu({
     onTranslate: (code) => translate(code),
-    onResize: () => {
-      if (selectionRect) placePopup(container, popup, selectionRect);
-    },
+    onResize: () => place(),
   });
-  actions.append(addButton, highlightButton, translateMenu.row, translateMenu.list);
+  actions.append(
+    addMenu.row, addMenu.list, highlightButton, translateMenu.row, translateMenu.list,
+  );
   const picker = createColorPicker({ onPick: (color) => highlight(color) });
   picker.element.hidden = true;
   popup.append(actions, picker.element);
@@ -189,11 +196,16 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
   // something shows the popup, not a click that left an old selection in place.
   let selectedSincePress = false;
 
+  function place() {
+    if (selectionRect) placePopup(container, popup, selectionRect, { keepInHeight: true });
+  }
+
   function hide() {
     popup.hidden = true;
     passage = null;
     actions.hidden = false;
     picker.element.hidden = true;
+    addMenu.close();
     translateMenu.reset();
   }
 
@@ -221,11 +233,22 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
     }
     // The range is cloned: the selection may be gone by the time a color is picked.
     passage = { text: found.text, page: found.page, range: found.range.cloneRange() };
-    // Just below where the selection ends, kept inside the visible width.
+    // By where the selection ends: just below it, or above it if there is no room.
     const rects = found.range.getClientRects();
     selectionRect = rects.length ? rects[rects.length - 1] : found.range.getBoundingClientRect();
+    const targets = getAddTargets();
+    addMenu.setOptions(targets);
+    addMenu.setChoice(targets[0].label);
+    defaultTarget = targets[0].value;
     popup.hidden = false;
-    placePopup(container, popup, selectionRect);
+    place();
+  }
+
+  function add(target) {
+    const picked = passage;
+    hide();
+    document.getSelection()?.removeAllRanges();
+    if (picked) onAdd({ text: picked.text, page: picked.page }, target);
   }
 
   function highlight(color) {
@@ -268,17 +291,11 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
   popup.addEventListener("mousedown", (event) => {
     if (event.target.type !== "color") event.preventDefault();
   });
-  addButton.addEventListener("click", () => {
-    const picked = passage;
-    hide();
-    document.getSelection()?.removeAllRanges();
-    if (picked) onAdd({ text: picked.text, page: picked.page });
-  });
   highlightButton.addEventListener("click", () => {
     actions.hidden = true;
     picker.update(lastColor());
     picker.element.hidden = false;
-    if (selectionRect) placePopup(container, popup, selectionRect);
+    place();
   });
 
   return { hide };
@@ -465,10 +482,12 @@ function createRegionCapture(stage, container, onError) {
 }
 
 /**
- * Wires the viewer to its DOM. onAddSelection({ text, page }) runs when the reader
- * adds selected text to the chat; onPageChange(page) runs when the current page is
- * known or changes. Returns { open(bookId), close(), pageContext(),
- * goToPage(page), captureRegion(), cancelCapture(), capturing }: pageContext()
+ * Wires the viewer to its DOM. onAddSelection({ text, page }, target) runs when the
+ * reader adds selected text to a chat, with the value of the one of getAddTargets()'s
+ * options ({ label, value, title? }, the default first) that was chosen;
+ * onPageChange(page) runs when the current page is known or changes.
+ * Returns { open(bookId), close(), pageContext(), goToPage(page), captureRegion(),
+ * cancelCapture(), capturing }: pageContext()
  * resolves to { page, text } for the page the reader is on, or null while no book is
  * open; captureRegion() enters screenshot mode and resolves to { image, page }, or
  * null if it is cancelled or no book is open.
@@ -476,8 +495,8 @@ function createRegionCapture(stage, container, onError) {
 export function createViewer(elements) {
   const {
     container, toolbar, title, emptyNote, errorBox,
-    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel, onAddSelection,
-    onPageChange,
+    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel,
+    getAddTargets, onAddSelection, onPageChange,
   } = elements;
 
   const eventBus = new EventBus();
@@ -497,6 +516,7 @@ export function createViewer(elements) {
   const translation = createTranslation({ container });
   const selectionPopup = createSelectionPopup(
     container,
+    getAddTargets,
     onAddSelection,
     (range, color) => highlights.add(highlights.partsOf(range), color),
     ({ text, range, rect, target }) => {

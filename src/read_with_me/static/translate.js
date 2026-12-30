@@ -3,6 +3,7 @@
 // The last few results are kept in local storage, so repeating a selection costs no call.
 
 import { placePopup } from "./highlights.js";
+import { createChoiceMenu } from "./menu.js";
 
 export const LANGUAGES = [
   { code: "uk", label: "Ukrainian" },
@@ -120,57 +121,27 @@ export function sentenceAround(range, selectedText) {
  * closes. Returns { row, list, reset() }: put both elements in the popup, and reset()
  * when it hides.
  */
-export function createTranslateMenu({ onTranslate, onResize = () => {} }) {
-  const row = document.createElement("div");
-  row.className = "menu-row";
-  const translateTo = document.createElement("button");
-  translateTo.type = "button";
-  translateTo.className = "menu-item";
-  translateTo.textContent = "Translate to";
-  const languageButton = document.createElement("button");
-  languageButton.type = "button";
-  languageButton.className = "language-button";
-  languageButton.setAttribute("aria-haspopup", "true");
-  languageButton.setAttribute("aria-expanded", "false");
+export function createTranslateMenu({ onTranslate, onResize }) {
   let target = lastTarget();
-  const showTarget = () => {
-    languageButton.textContent = labelOf(target);
-  };
-  showTarget();
-  row.append(translateTo, languageButton);
-
-  const list = document.createElement("div");
-  list.className = "language-list";
-  list.setAttribute("role", "group");
-  list.setAttribute("aria-label", "Translate to");
-  list.hidden = true;
-  for (const { code, label } of LANGUAGES) {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.className = "menu-item";
-    option.textContent = label;
-    option.addEventListener("click", () => {
+  const menu = createChoiceMenu({
+    action: "Translate to",
+    onAction: () => onTranslate(target),
+    onPick: (code) => {
       target = code;
       rememberTarget(code);
       onTranslate(code);
-    });
-    list.append(option);
-  }
-
-  translateTo.addEventListener("click", () => onTranslate(target));
-  languageButton.addEventListener("click", () => {
-    list.hidden = !list.hidden;
-    languageButton.setAttribute("aria-expanded", String(!list.hidden));
-    onResize();
+    },
+    onResize,
   });
+  menu.setOptions(LANGUAGES.map(({ code, label }) => ({ label, value: code })));
 
   function reset() {
-    list.hidden = true;
-    languageButton.setAttribute("aria-expanded", "false");
-    showTarget();
+    menu.close();
+    menu.setChoice(labelOf(target));
   }
+  reset();
 
-  return { row, list, reset };
+  return { row: menu.row, list: menu.list, reset };
 }
 
 // Pop-up ----------------------------------------------------------------------

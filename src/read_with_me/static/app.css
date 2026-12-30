@@ -340,7 +340,7 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 .find-bar .icon-button:disabled { opacity: 0.4; cursor: default; background: none; }
 
-/* "Add to chat" and "Highlight", next to a text selection in the page. */
+/* The actions next to a text selection: "Add to", "Highlight", "Translate to"… */
 .selection-popup,
 .highlight-popup {
   position: absolute;
@@ -355,7 +355,7 @@ body.resizing .viewer-container { pointer-events: none; }
   min-width: 150px;
 }
 .selection-actions,
-.language-list { display: flex; flex-direction: column; gap: 2px; }
+.menu-list { display: flex; flex-direction: column; gap: 2px; }
 .menu-item {
   display: block;
   width: 100%;
@@ -375,7 +375,7 @@ body.resizing .viewer-container { pointer-events: none; }
 .menu-row:hover { background: rgb(127 127 127 / 0.15); }
 .menu-row .menu-item { width: auto; flex: 0 0 auto; padding-right: 4px; }
 .menu-row .menu-item:hover { background: none; color: inherit; }
-.language-button {
+.menu-choice {
   margin: 0 4px 0 2px;
   padding: 3px 8px;
   background: var(--accent);
@@ -386,9 +386,18 @@ body.resizing .viewer-container { pointer-events: none; }
   font-size: 13px;
   cursor: pointer;
 }
-.language-button::after { content: "▾"; margin-left: 6px; opacity: 0.8; }
-.language-button[aria-expanded="true"]::after { content: "▴"; }
-.language-list { padding-left: 10px; margin-left: 6px; border-left: 2px solid var(--border); }
+.menu-choice::after { content: "▾"; margin-left: 6px; opacity: 0.8; }
+.menu-choice[aria-expanded="true"]::after { content: "▴"; }
+.menu-list {
+  max-width: 240px;
+  max-height: min(220px, 35vh);
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.menu-list .menu-item { flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; }
 .selection-popup .color-picker { border: 0; padding: 2px; background: none; }
 
 /* The translation, next to the selection. */

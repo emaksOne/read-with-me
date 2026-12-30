@@ -1,7 +1,7 @@
 // Highlights: colored marks painted over the book's text. Stored on the server per
 // book as boxes (one per line) in fractions of the page size, so they hold at any
 // zoom. They live in their own layer between the page image and the text layer and
-// never touch the text, so selection, find and "Add to chat" work through them.
+// never touch the text, so selection, find and "Add to" work through them.
 
 import { isMac } from "./layout.js";
 
@@ -111,13 +111,21 @@ export function createColorPicker({ onPick, onRemove }) {
 }
 
 /** Places a popup (absolutely positioned in the scrolling container) just below a
- * viewport rect, centered on its right edge and kept inside the visible width. */
-export function placePopup(container, popup, rect) {
+ * viewport rect, centered on its right edge and kept inside the visible width. With
+ * keepInHeight, a popup that would run past the visible bottom goes above the rect
+ * instead or, if it doesn't fit there either, as low as it stays visible. */
+export function placePopup(container, popup, rect, { keepInHeight = false } = {}) {
   const bounds = container.getBoundingClientRect();
   const maxLeft = container.scrollLeft + container.clientWidth - popup.offsetWidth - 8;
   const left = rect.right - bounds.left + container.scrollLeft - popup.offsetWidth / 2;
   popup.style.left = `${Math.max(container.scrollLeft + 8, Math.min(left, maxLeft))}px`;
-  popup.style.top = `${rect.bottom - bounds.top + container.scrollTop + 6}px`;
+  let top = rect.bottom - bounds.top + 6;
+  const maxTop = container.clientHeight - popup.offsetHeight - 8;
+  if (keepInHeight && top > maxTop) {
+    const above = rect.top - bounds.top - popup.offsetHeight - 6;
+    top = above >= 8 ? Math.min(above, maxTop) : Math.max(8, maxTop);
+  }
+  popup.style.top = `${top + container.scrollTop}px`;
 }
 
 /** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
