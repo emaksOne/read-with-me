@@ -8,7 +8,7 @@
 // a draft (a passage quoted from the main chat, kept only here) that becomes a thread
 // when its first message is sent.
 
-import { errorMessage } from "./api.js";
+import { errorMessage, resetTime } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 
 const STATUS_POLL_MS = 1500;
@@ -20,15 +20,6 @@ const ERROR_NOTES = {
   usage_limit: "Your Claude usage limit is reached.",
   other: "The reply failed.",
 };
-
-/** When a usage limit resets, in the reader's time zone: the time alone if it is today. */
-function resetTime(iso) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (date.toDateString() === new Date().toDateString()) return time;
-  return `${date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
-}
 
 /** The note for an SSE error event: its message, and when a usage limit resets. */
 function errorNote({ kind, message, reset_at }) {

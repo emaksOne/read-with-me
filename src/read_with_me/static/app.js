@@ -57,6 +57,11 @@ const viewer = createViewer({
   zoomOut: document.getElementById("zoom-out"),
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
+  processing: {
+    controls: document.getElementById("page-processing"),
+    viewSwitch: document.getElementById("page-view"),
+    processButton: document.getElementById("process-page"),
+  },
   onAddSelection: (passage) => addToChat(passage),
   onPageChange: (page) => bookmarks.setPage(page),
 });

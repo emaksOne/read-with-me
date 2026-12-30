@@ -44,6 +44,13 @@
         <div id="viewer-toolbar" class="viewer-toolbar" hidden>
           <span id="viewer-title" class="viewer-title"></span>
           <div class="viewer-controls">
+            <span id="page-processing" class="page-processing" hidden>
+              <span id="page-view" class="segmented" role="group" aria-label="Page view" hidden>
+                <button class="button" type="button" value="original">Original</button>
+                <button class="button" type="button" value="processed">Processed</button>
+              </span>
+              <button id="process-page" class="button" type="button"></button>
+            </span>
             <span class="page-nav">
               <input id="page-input" class="page-input" type="number" min="1" inputmode="numeric" aria-label="Page number">
               <span id="page-count" class="page-count"></span>

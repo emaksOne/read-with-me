@@ -11,6 +11,7 @@ import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { createTranslateMenu, createTranslation, sentenceAround } from "./translate.js";
 import { isMac } from "./layout.js";
+import { createProcessedPages } from "./processed-pages.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
 
 const { getDocument, GlobalWorkerOptions } = globalThis.pdfjsLib;
@@ -467,17 +468,17 @@ function createRegionCapture(stage, container, onError) {
 /**
  * Wires the viewer to its DOM. onAddSelection({ text, page }) runs when the reader
  * adds selected text to the chat; onPageChange(page) runs when the current page is
- * known or changes. Returns { open(bookId), close(), pageContext(),
- * goToPage(page), captureRegion(), cancelCapture(), capturing }: pageContext()
- * resolves to { page, text } for the page the reader is on, or null while no book is
- * open; captureRegion() enters screenshot mode and resolves to { image, page }, or
+ * known or changes; processing holds the controls for createProcessedPages(). Returns
+ * { open(bookId), close(), pageContext(), goToPage(page), captureRegion(),
+ * cancelCapture(), capturing }: pageContext() resolves to { page, text } for the page
+ * the reader is on, or null while no book is open; captureRegion() enters screenshot mode and resolves to { image, page }, or
  * null if it is cancelled or no book is open.
  */
 export function createViewer(elements) {
   const {
     container, toolbar, title, emptyNote, errorBox,
-    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel, onAddSelection,
-    onPageChange,
+    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel, processing,
+    onAddSelection, onPageChange,
   } = elements;
 
   const eventBus = new EventBus();
@@ -509,6 +510,18 @@ export function createViewer(elements) {
   const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
   );
+  const processedPages = createProcessedPages({
+    ...processing,
+    eventBus,
+    pdfViewer,
+    stage,
+    onError: (message) => showError(message),
+    onTextChange: () => {
+      // The find controller reads the book's text once; this makes it read it again.
+      findController.setDocument(pdfViewer.pdfDocument);
+      findBar.forgetMatches();
+    },
+  });
   let openBookId = null;
   let loadingTask = null;
   // The page to reopen at, until pdf.js has laid the pages out.
@@ -612,6 +625,7 @@ export function createViewer(elements) {
     translation.hide();
     highlights.clear();
     findBar.reset();
+    processedPages.close();
     regionCapture.cancel();
     loadingTask?.destroy();
     loadingTask = null;
@@ -667,6 +681,11 @@ export function createViewer(elements) {
       });
       const pdfDocument = await loadingTask.promise;
       if (current !== generation) return;
+
+      if (book.bundled) {
+        await processedPages.open(bookId, pdfDocument);
+        if (current !== generation) return;
+      }
 
       pageInput.max = String(pdfDocument.numPages);
       pageCount.textContent = `/ ${pdfDocument.numPages}`;

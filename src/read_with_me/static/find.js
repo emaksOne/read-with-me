@@ -3,9 +3,9 @@
 
 import { FindState } from "./vendor/pdfjs/pdf_viewer.mjs";
 
-/** "3 of 12", "No matches", or nothing while there is no query. */
+/** "3 of 12", "No matches", or nothing while there is no query or no search was made. */
 function countLabel(query, { current, total }, state) {
-  if (!query) return "";
+  if (!query || state === null) return "";
   if (total > 0) return current > 0 ? `${current} of ${total}` : `${total} matches`;
   return state === FindState.PENDING ? "Searching…" : "No matches";
 }
@@ -25,8 +25,9 @@ function iconButton(label, path) {
 
 /**
  * Builds the find bar into stage, over the pages, driving pdf.js through eventBus.
- * Returns { open(), close(), reset(), isOpen }: open() shows the bar and focuses its
- * input; close() hides it and clears the highlights; reset() also forgets the query.
+ * Returns { open(), close(), reset(), forgetMatches(), isOpen }: open() shows the bar and
+ * focuses its input; close() hides it and clears the highlights; reset() also forgets the
+ * query, forgetMatches() only what was found.
  */
 export function createFindBar(stage, eventBus) {
   const bar = document.createElement("div");
@@ -47,7 +48,7 @@ export function createFindBar(stage, eventBus) {
   bar.append(input, count, previous, next, closeButton);
   stage.append(bar);
 
-  let state;
+  let state; // of the last search; null if its result no longer holds
   let matches;
 
   /** Forgets the matches until pdf.js reports new ones. */
@@ -60,7 +61,7 @@ export function createFindBar(stage, eventBus) {
   function render() {
     count.textContent = countLabel(input.value, matches, state);
     input.classList.toggle("not-found", count.textContent === "No matches");
-    previous.disabled = next.disabled = matches.total === 0;
+    previous.disabled = next.disabled = matches.total === 0 && state !== null;
   }
 
   // type: "" for a new query (pdf.js waits for typing to settle), "again" to step to
@@ -127,10 +128,17 @@ export function createFindBar(stage, eventBus) {
     render();
   }
 
+  /** After the book's text changed: the query stays, and the next step searches again. */
+  function forgetMatches() {
+    clearMatches(null);
+    render();
+  }
+
   return {
     open,
     close,
     reset,
+    forgetMatches,
     get isOpen() {
       return !bar.hidden;
     },

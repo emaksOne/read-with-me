@@ -10,3 +10,12 @@ export async function errorMessage(response) {
   }
   return `Something went wrong (HTTP ${response.status}).`;
 }
+
+/** When a usage limit resets, in the reader's time zone: the time alone if it is today. */
+export function resetTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+}
