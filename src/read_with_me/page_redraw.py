@@ -9,6 +9,7 @@ import logging
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -57,8 +58,35 @@ _LOOSE_MARKS = set(".,;:?!…")
 log = logging.getLogger(__name__)
 
 
+class _Font(NamedTuple):
+    """The font size of a line, and how many characters it was measured on."""
+
+    size: float
+    character_count: int
+
+
+@dataclass(frozen=True)
+class KnownText:
+    """What earlier processing found out about the type on the page. It helps to read a
+    small area, which has few lines to learn from."""
+
+    fonts: Sequence[_Font] = ()
+    line_heights: Sequence[float] = ()
+
+    @classmethod
+    def of(cls, page: PagePixels, lines: Sequence[Line]) -> "KnownText":
+        return cls(
+            fonts=[
+                _Font(line.runs[0].size * page.height, len(re.sub(r"[\s_]", "", line.text)))
+                for line in lines
+                if line.runs
+            ],
+            line_heights=[line.box.height for line in lines],
+        )
+
+
 @dataclass
-class _PrintedLine:
+class PrintedLine:
     number: int  # as in the request to Claude; missed lines get the next ones
     found: FoundLine
     text: str  # without tags
@@ -78,35 +106,47 @@ def redraw_page(
     """The page image without the text to redraw, and what to draw on it."""
     badges = [replace(badge, box=snap_to_ring(pixels, badge.box)) for badge in correction.badges]
     page = PagePixels(pixels, [badge.box for badge in badges])
+    lines = read_lines(page, found, correction)
+    content = PageContent(
+        lines=[describe(page, line) for line in lines],
+        badges=[Badge(box=b.box, tracks=list(b.tracks)) for b in badges if b.tracks],
+    )
+    return paint_over(page.pixels, _fits(lines)), content
+
+
+def read_lines(
+    page: PagePixels,
+    found: Sequence[FoundLine],
+    correction: Correction,
+    known: KnownText = KnownText(),
+) -> list[PrintedLine]:
+    """The lines that are printed there, in reading order, matched to their ink as far as
+    that is possible."""
     lines = [
-        _PrintedLine(number, line, without_tags(read.text), parse_tokens(read.text), read.plain)
+        PrintedLine(number, line, without_tags(read.text), parse_tokens(read.text), read.plain)
         for number, (line, read) in enumerate(zip(found, correction.lines, strict=True), 1)
         if read.text
     ]
-    _fit_lines(page, lines)
+    _fit_lines(page, lines, known)
     lines = _attach_lone_marks(page, lines)
     for line in lines:
         if line.fit:
             place_marks_after_blanks(page, line.fit, line.tokens)
     for missed in correction.missed:
-        _add_missed_line(page, lines, missed)
+        _add_missed_line(page, lines, missed, known)
     _give_up_lines_with_old_ink(page, lines)
-    _even_out_sizes(_fits(lines))
-    content = PageContent(
-        lines=[_describe(page, line) for line in _in_reading_order(page, lines)],
-        badges=[Badge(box=b.box, tracks=list(b.tracks)) for b in badges if b.tracks],
-    )
-    return _paint_over(page, _fits(lines)), content
+    _even_out_sizes(_fits(lines), known)
+    return list(_in_reading_order(page, lines))
 
 
-def _fits(lines: Sequence[_PrintedLine]) -> list[Fit]:
+def _fits(lines: Sequence[PrintedLine]) -> list[Fit]:
     return [line.fit for line in lines if line.fit]
 
 
 # --- matching the lines to their ink ---
 
 
-def _fit_lines(page: PagePixels, lines: Sequence[_PrintedLine]) -> None:
+def _fit_lines(page: PagePixels, lines: Sequence[PrintedLine], known: KnownText) -> None:
     """First each line on its own. The good ones show which font sizes the page has; with
     these, the others get a second chance."""
     drawable = [
@@ -114,13 +154,15 @@ def _fit_lines(page: PagePixels, lines: Sequence[_PrintedLine]) -> None:
     ]
     for line in drawable:
         line.fit = _first_fit(page, line, _around_box(page, line))
-    if not _fits(lines):
+    fonts = _fonts(lines, known)
+    if not fonts:
         return
-    sizes = _common_sizes(_fits(lines))
+    sizes = _common_sizes(fonts)
+    line_height = _line_height(lines, known)
     for line in drawable:
         if not line.fit:
-            line.fit = _first_fit(page, line, _near_box(page, line, lines), sizes)
-    body_size = float(np.median([fit.size for fit in _fits(lines)]))
+            line.fit = _first_fit(page, line, _near_box(page, line, lines, line_height), sizes)
+    body_size = float(np.median([font.size for font in _fonts(lines, known)]))
     for line in drawable:
         # Few letters say little about their size: they must fit the usual one too.
         if (
@@ -130,12 +172,12 @@ def _fit_lines(page: PagePixels, lines: Sequence[_PrintedLine]) -> None:
         ):
             line.fit = _first_fit(
                 page, line, _around_box(page, line), [body_size]
-            ) or _first_fit(page, line, _near_box(page, line, lines), sizes)
+            ) or _first_fit(page, line, _near_box(page, line, lines, line_height), sizes)
 
 
 def _first_fit(
     page: PagePixels,
-    line: _PrintedLine,
+    line: PrintedLine,
     places: Sequence[tuple[Box, Margin]],
     sizes: Sequence[float] | None = None,
     check_letters: bool = False,
@@ -169,19 +211,18 @@ def _word_choices(tokens: Sequence[Token]) -> list[list[int]]:
     return [words] if len(inside) in (0, len(words)) else [inside, words]
 
 
-def _around_box(page: PagePixels, line: _PrintedLine) -> list[tuple[Box, Margin]]:
+def _around_box(page: PagePixels, line: PrintedLine) -> list[tuple[Box, Margin]]:
     if line.found.drop * page.height > _MAX_DROP * PIXELS_PER_POINT:
         return []
     return [(line.found.box, margin) for margin in _MARGINS]
 
 
 def _near_box(
-    page: PagePixels, line: _PrintedLine, lines: Sequence[_PrintedLine]
+    page: PagePixels, line: PrintedLine, lines: Sequence[PrintedLine], height: float
 ) -> list[tuple[Box, Margin]]:
     """The recognizer's box, and boxes one line high inside it: around a tilted reading of a
     level line it is much too high."""
     left, top, right, bottom = line.found.box
-    height = _line_height(lines)
     boxes = []
     if line.found.box.height < 1.8 * height and _around_box(page, line):
         boxes.append(line.found.box)
@@ -204,18 +245,24 @@ def _near_box(
     ]
 
 
-def _line_height(lines: Sequence[_PrintedLine]) -> float:
-    return float(np.median([line.found.box.height for line in lines]))
+def _line_height(lines: Sequence[PrintedLine], known: KnownText) -> float:
+    return float(np.median([line.found.box.height for line in lines] + [*known.line_heights]))
+
+
+def _fonts(lines: Sequence[PrintedLine], known: KnownText) -> list[_Font]:
+    return [_Font(fit.size, fit.character_count) for fit in _fits(lines)] + [*known.fonts]
 
 
 # --- lines the recognizer missed ---
 
 
-def _add_missed_line(page: PagePixels, lines: list[_PrintedLine], missed: MissedLine) -> None:
+def _add_missed_line(
+    page: PagePixels, lines: list[PrintedLine], missed: MissedLine, known: KnownText
+) -> None:
     """Puts the line in its place among the others, unless it repeats one of them. The ink
     decides: what fits ink that no other line uses is no repetition."""
     left, top, right, bottom = missed.box
-    line = _PrintedLine(
+    line = PrintedLine(
         number=max((other.number for other in lines), default=0) + 1,
         found=FoundLine(missed.text, ((left, top), (right, top), (right, bottom), (left, bottom))),
         text=without_tags(missed.text),
@@ -225,25 +272,29 @@ def _add_missed_line(page: PagePixels, lines: list[_PrintedLine], missed: Missed
     if not any(token and not is_mark(token) for token in line.tokens):
         _add_missed_mark(page, lines, line)
         return
-    fits = _fits(lines)
-    if line.plain and fits:
+    fonts = _fonts(lines, known)
+    line_height = _line_height(lines or [line], known)
+    if line.plain and fonts:
         free = page.without(_ink_in_use(page, lines))
-        places = _near_estimate(missed.box, _line_height(lines))
-        sizes = _common_sizes(fits)
+        places = _near_estimate(missed.box, line_height)
+        sizes = _common_sizes(fonts)
         line.fit = _first_fit(free, line, places, sizes, check_letters=True)
         if line.fit:
             # The estimate may have cut off a full stop or an accent. Now the place is known.
-            exact = [(_box_of(page, line), margin) for margin in _ESTIMATE_MARGINS]
+            exact = [(box_of(page, line), margin) for margin in _ESTIMATE_MARGINS]
             line.fit = _first_fit(free, line, exact, sizes, check_letters=True)
         if line.fit:
             place_marks_after_blanks(free, line.fit, line.tokens)
-    if not line.fit and _repeats_a_line(line, lines):
+    others = [(other.text, other.found.box) for other in lines]
+    if not line.fit and repeats_a_line(line.text, missed.box, others, line_height):
         return
-    lines.insert(_place_in_order(page, line, lines), line)
+    boxes = [box_of(page, other) for other in lines]
+    aspect = page.height / page.width
+    lines.insert(place_in_order(box_of(page, line), boxes, line_height, aspect), line)
 
 
 def _add_missed_mark(
-    page: PagePixels, lines: Sequence[_PrintedLine], mark: _PrintedLine
+    page: PagePixels, lines: Sequence[PrintedLine], mark: PrintedLine
 ) -> None:
     """Joins a missed mark after a blank to its line, if it is really printed there."""
     owner = _line_ended_by(page, mark, lines)
@@ -256,7 +307,7 @@ def _add_missed_mark(
         owner.text, owner.tokens = text, tokens
 
 
-def _ink_in_use(page: PagePixels, lines: Sequence[_PrintedLine]) -> Mask:
+def _ink_in_use(page: PagePixels, lines: Sequence[PrintedLine]) -> Mask:
     """The ink of drawn lines, and all of the box of the others."""
     used = np.zeros((page.height, page.width), bool)
     for line in lines:
@@ -280,51 +331,48 @@ def _near_estimate(box: Box, line_height: float) -> list[tuple[Box, Margin]]:
     ]
 
 
-def _repeats_a_line(line: _PrintedLine, lines: Sequence[_PrintedLine]) -> bool:
+def words_in(text: str) -> str:
+    """The words without case and punctuation, each between two spaces."""
+    return " " + " ".join(re.findall(r"\w+", text.casefold())) + " "
+
+
+def repeats_a_line(
+    text: str, box: Box, others: Sequence[tuple[str, Box]], line_height: float
+) -> bool:
     """Whether a line near it has the same words, or has them among others."""
-
-    def words(text: str) -> str:
-        return " " + " ".join(re.findall(r"\w+", text.casefold())) + " "
-
-    reach = 2 * _line_height([*lines, line])
-    box = line.found.box
     return any(
-        words(line.text) in words(other.text)
-        and abs(other.found.box.middle - box.middle) < reach
-        and other.found.box.is_above_or_below(box)
-        for other in lines
+        words_in(text) in words_in(other_text)
+        and abs(other_box.middle - box.middle) < 2 * line_height
+        and other_box.is_above_or_below(box)
+        for other_text, other_box in others
     )
 
 
-def _place_in_order(page: PagePixels, line: _PrintedLine, lines: Sequence[_PrintedLine]) -> int:
+def place_in_order(box: Box, others: Sequence[Box], line_height: float, aspect: float) -> int:
     """After the line it continues: the one just before it on its level, else the nearest
-    one above it in its column, else any before it on its level."""
-    if not lines:
-        return 0
-    box, height = _box_of(page, line), _line_height(lines)
-    before, above = [], []  # (distance, index)
-    for index, other in enumerate(lines):
-        other_box = _box_of(page, other)
-        rise = box.middle - other_box.middle
-        if abs(rise) < height / 2:
-            if other_box.left < box.left:
-                before.append(((box.left - other_box.right) * page.width, index))
-        elif rise > 0 and other_box.is_above_or_below(box):
-            above.append((rise * page.height, index))
-    near = 3 * height * page.height
+    one above it in its column, else any before it on its level. aspect is the page's
+    height / width."""
+    before, above = [], []  # (distance as a fraction of the page height, index)
+    for index, other in enumerate(others):
+        rise = box.middle - other.middle
+        if abs(rise) < line_height / 2:
+            if other.left < box.left:
+                before.append(((box.left - other.right) / aspect, index))
+        elif rise > 0 and other.is_above_or_below(box):
+            above.append((rise, index))
+    near = 3 * line_height
     for candidates, limit in ((before, near), (above, near), (before, None), (above, None)):
         if candidates and (limit is None or min(candidates)[0] < limit):
             return min(candidates)[1] + 1
     # Nothing leads to it: before the first line that is lower.
-    middles = [_box_of(page, other).middle for other in lines]
-    lower = (index for index, middle in enumerate(middles) if middle > box.middle)
-    return next(lower, len(lines))
+    lower = (index for index, other in enumerate(others) if other.middle > box.middle)
+    return next(lower, len(others))
 
 
 # --- punctuation after blanks ---
 
 
-def _attach_lone_marks(page: PagePixels, lines: Sequence[_PrintedLine]) -> list[_PrintedLine]:
+def _attach_lone_marks(page: PagePixels, lines: Sequence[PrintedLine]) -> list[PrintedLine]:
     """The mark after a blank is sometimes found as a line of its own ("___?"). Joins it to
     the line it ends."""
     rest = []
@@ -338,8 +386,8 @@ def _attach_lone_marks(page: PagePixels, lines: Sequence[_PrintedLine]) -> list[
 
 
 def _line_ended_by(
-    page: PagePixels, mark: _PrintedLine, lines: Sequence[_PrintedLine]
-) -> _PrintedLine | None:
+    page: PagePixels, mark: PrintedLine, lines: Sequence[PrintedLine]
+) -> PrintedLine | None:
     """The line on the level of a blank with a mark that ends nearest before them."""
     if not mark.is_lone_mark or mark.tokens[0] is not None:
         return None
@@ -356,7 +404,7 @@ def _line_ended_by(
     return lines[max(ends)[1]] if ends else None
 
 
-def _attach(owner: _PrintedLine, mark: _PrintedLine) -> None:
+def _attach(owner: PrintedLine, mark: PrintedLine) -> None:
     if owner.tokens[-1] is None:  # the same blank
         owner.tokens = owner.tokens[:-1]
         owner.text = owner.text.removesuffix(BLANK).rstrip()
@@ -367,19 +415,19 @@ def _attach(owner: _PrintedLine, mark: _PrintedLine) -> None:
 # --- the cleaned image ---
 
 
-def _paint_over(page: PagePixels, fits: Sequence[Fit]) -> Pixels:
-    """The page without the old text of these lines."""
-    cleaned = page.pixels.copy()
+def paint_over(pixels: Pixels, fits: Sequence[Fit]) -> Pixels:
+    """The image of the page without the old text of these lines."""
+    cleaned = pixels.copy()
     for fit in fits:
         for patch in fit.patches:
             patch.fill(cleaned, fit.background)
     return cleaned
 
 
-def _give_up_lines_with_old_ink(page: PagePixels, lines: Sequence[_PrintedLine]) -> None:
+def _give_up_lines_with_old_ink(page: PagePixels, lines: Sequence[PrintedLine]) -> None:
     """Old ink around the new text would look like dirt, or be a letter that is in the ink
     but not in the text. Such a line is hard after all."""
-    cleaned = _paint_over(page, _fits(lines))
+    cleaned = paint_over(page.pixels, _fits(lines))
     for line in lines:
         if line.fit and _has_old_ink(page, cleaned, line.fit):
             log.info("Line %d keeps its pixels: old ink is left around it", line.number)
@@ -433,12 +481,12 @@ def _rows_of_background(cleaned: Pixels, fit: Fit) -> slice:
 # --- describing the result ---
 
 
-def _common_sizes(fits: Sequence[Fit]) -> list[float]:
+def _common_sizes(fonts: Sequence[_Font]) -> list[float]:
     """The font sizes of the page: nearly equal ones become one, their median."""
     # Lines of a few letters are measured badly.
-    telling = [fit for fit in fits if fit.character_count > 3] or fits
+    telling = [font for font in fonts if font.character_count > 3] or fonts
     groups: list[list[float]] = []
-    for size in sorted(fit.size for fit in telling):
+    for size in sorted(font.size for font in telling):
         if groups and size <= groups[-1][0] * 1.12:
             groups[-1].append(size)
         else:
@@ -446,11 +494,11 @@ def _common_sizes(fits: Sequence[Fit]) -> list[float]:
     return [float(np.median(group)) for group in groups]
 
 
-def _even_out_sizes(fits: Sequence[Fit]) -> None:
+def _even_out_sizes(fits: Sequence[Fit], known: KnownText) -> None:
     """Gives each line the nearest of the page's sizes, so that body text looks even."""
     if not fits:
         return
-    sizes = _common_sizes(fits)
+    sizes = _common_sizes([_Font(fit.size, fit.character_count) for fit in fits] + [*known.fonts])
     for fit in fits:
         nearest = min(sizes, key=lambda size: abs(size - fit.size))
         if abs(nearest / fit.size - 1) < 0.3:
@@ -458,11 +506,11 @@ def _even_out_sizes(fits: Sequence[Fit]) -> None:
 
 
 def _in_reading_order(
-    page: PagePixels, lines: Sequence[_PrintedLine]
-) -> Iterator[_PrintedLine]:
+    page: PagePixels, lines: Sequence[PrintedLine]
+) -> Iterator[PrintedLine]:
     """The recognizer's order, which follows columns, except that a printed line it cut at a
     blank is put together again."""
-    next_part: dict[int, _PrintedLine] = {}
+    next_part: dict[int, PrintedLine] = {}
     for line in lines:
         before = [other for other in lines if _is_continued_by(page, other.fit, line.fit)]
         if before:
@@ -471,7 +519,7 @@ def _in_reading_order(
     continued = {line.number for line in next_part.values()}
     for line in lines:
         if line.number not in continued:
-            part: _PrintedLine | None = line
+            part: PrintedLine | None = line
             while part:
                 yield part
                 part = next_part.get(part.number)
@@ -488,8 +536,8 @@ def _is_continued_by(page: PagePixels, left: Fit | None, right: Fit | None) -> b
     return bool(between.any(axis=0).mean() > 0.6)
 
 
-def _describe(page: PagePixels, line: _PrintedLine) -> Line:
-    box = _box_of(page, line)
+def describe(page: PagePixels, line: PrintedLine) -> Line:
+    box = box_of(page, line)
     if not line.fit:
         return Line(text=line.text, box=box, plain=False, runs=[])
     runs = runs_to_draw(page, line.fit)
@@ -497,7 +545,7 @@ def _describe(page: PagePixels, line: _PrintedLine) -> Line:
     return Line(text=line.text, box=box, plain=True, runs=runs)
 
 
-def _box_of(page: PagePixels, line: _PrintedLine) -> Box:
+def box_of(page: PagePixels, line: PrintedLine) -> Box:
     """The box around the matched ink, else the one the line was found with."""
     box = line.found.box
     if fit := line.fit:

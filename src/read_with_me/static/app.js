@@ -60,6 +60,7 @@ const viewer = createViewer({
   processing: {
     controls: document.getElementById("page-processing"),
     processButton: document.getElementById("process-page"),
+    fixButton: document.getElementById("fix-page"),
   },
   onAddSelection: (passage) => addToChat(passage),
   onPageChange: (page) => bookmarks.setPage(page),

@@ -4,7 +4,7 @@ import io
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +51,12 @@ its text. Usually nothing is missed: [].
 it, e.g. "A 7", "B 12" or "A 25/26". Other round icons are not badges. box in thousandths, \
 like the lines."""
 
+_PART_NOTE = """\
+The image shows only a part of the page, and boxes are in thousandths of the image. Text at \
+its edges may be cut off: in a given line, transcribe what can be seen of it; never report it \
+as missed.
+"""
+
 # The request gives boxes in thousandths of the page size, and so does the reply.
 _BOX_UNITS = 1000
 # "A 7" or "A 25/26": tracks of the first CD.
@@ -91,6 +97,14 @@ class Correction:
     missed: list[MissedLine]
     badges: list[FoundBadge]
 
+    def on_page(self, part: Box) -> "Correction":
+        """The correction of an image of this part of the page, with places on the page."""
+        return Correction(
+            lines=self.lines,
+            missed=[replace(line, box=line.box.on_page(part)) for line in self.missed],
+            badges=[replace(badge, box=badge.box.on_page(part)) for badge in self.badges],
+        )
+
 
 async def correct_page(
     provider: ChatProvider,
@@ -98,14 +112,16 @@ async def correct_page(
     working_directory: Path,
     image: Image.Image,
     lines: Sequence[FoundLine],
+    is_part: bool = False,
 ) -> Correction:
-    """Asks Claude what the lines really say. Raises AssistantError if it cannot tell, or
+    """Asks Claude what the lines really say. The image is the page or, with is_part, a part
+    of it; all places are fractions of the image. Raises AssistantError if it cannot tell, or
     if any part of its reply is not what was asked for."""
     png = io.BytesIO()
     image.save(png, "PNG")
     request = ChatRequest(
         system_prompt=SYSTEM_PROMPT,
-        user_content=(ImagePart("image/png", png.getvalue()), TextPart(_listing(lines))),
+        user_content=(ImagePart("image/png", png.getvalue()), TextPart((_PART_NOTE if is_part else "") + _listing(lines))),
         model=model,
         working_directory=working_directory,
         allowed_tools=(),

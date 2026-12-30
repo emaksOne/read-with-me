@@ -13,6 +13,7 @@ import { createColorPicker, createHighlights, lastColor, placePopup } from "./hi
 import { createTranslateMenu, createTranslation, sentenceAround } from "./translate.js";
 import { isMac } from "./layout.js";
 import { createProcessedPages } from "./processed-pages.js";
+import { areaOfPage, createRegionSelect, cropRegion } from "./region-select.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
 
 const { getDocument, GlobalWorkerOptions } = globalThis.pdfjsLib;
@@ -286,186 +287,6 @@ function createSelectionPopup(container, onAdd, onHighlight, onTranslate) {
   return { hide };
 }
 
-// A drag shorter than this (in CSS px, either way) is a click, not a region.
-const MIN_REGION = 4;
-
-/** The overlap of two DOMRect-likes, or null if they don't overlap. */
-function intersect(a, b) {
-  const left = Math.max(a.left, b.left);
-  const top = Math.max(a.top, b.top);
-  const right = Math.min(a.right, b.right);
-  const bottom = Math.min(a.bottom, b.bottom);
-  return right > left && bottom > top
-    ? { left, top, right, bottom, width: right - left, height: bottom - top }
-    : null;
-}
-
-/**
- * Crops the region (in viewport coordinates) from the rendered page canvases at device
- * pixel ratio. Resolves to { image: PNG Blob, page } with the page that covers most of
- * the region, or null if it covers no page.
- */
-async function cropRegion(container, region) {
-  const scale = window.devicePixelRatio || 1;
-  const out = document.createElement("canvas");
-  out.width = Math.max(1, Math.round(region.width * scale));
-  out.height = Math.max(1, Math.round(region.height * scale));
-  const context = out.getContext("2d");
-  // Shows between pages, and wherever a page is not drawn yet.
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, out.width, out.height);
-  let page = null;
-  let largest = 0;
-  for (const pageDiv of container.querySelectorAll(".page[data-page-number]")) {
-    const overlap = intersect(pageDiv.getBoundingClientRect(), region);
-    if (!overlap) continue;
-    if (overlap.width * overlap.height > largest) {
-      largest = overlap.width * overlap.height;
-      page = Number.parseInt(pageDiv.dataset.pageNumber, 10);
-    }
-    // In DOM order: a sharper detail canvas pdf.js adds at high zoom is drawn last, on top.
-    for (const canvas of pageDiv.querySelectorAll(".canvasWrapper canvas")) {
-      const bounds = canvas.getBoundingClientRect();
-      const part = canvas.width && canvas.height && bounds.width ? intersect(bounds, region) : null;
-      if (!part) continue;
-      const toCanvasX = canvas.width / bounds.width;
-      const toCanvasY = canvas.height / bounds.height;
-      context.drawImage(
-        canvas,
-        (part.left - bounds.left) * toCanvasX,
-        (part.top - bounds.top) * toCanvasY,
-        part.width * toCanvasX,
-        part.height * toCanvasY,
-        (part.left - region.left) * scale,
-        (part.top - region.top) * scale,
-        part.width * scale,
-        part.height * scale,
-      );
-    }
-  }
-  if (!Number.isInteger(page)) return null;
-  const image = await new Promise((resolve) => out.toBlob(resolve, "image/png"));
-  if (!image) throw new Error("The browser could not encode the screenshot.");
-  return { image, page };
-}
-
-/**
- * Screenshot mode: an overlay over the viewer where the reader drags a rectangle.
- * Returns { start(), cancel(), active }: start() resolves to { image, page } once a
- * region is captured, or null if the mode is cancelled (Escape or cancel()) or the
- * capture fails (onError(message) says so).
- */
-function createRegionCapture(stage, container, onError) {
-  const overlay = document.createElement("div");
-  overlay.className = "capture-overlay";
-  overlay.hidden = true;
-  const hint = document.createElement("p");
-  hint.className = "capture-hint";
-  hint.textContent = "Drag over the page to capture a region. Esc to cancel.";
-  const box = document.createElement("div");
-  box.className = "capture-box";
-  box.hidden = true;
-  overlay.append(hint, box);
-  stage.append(overlay);
-
-  let finish = null; // resolves the capture in progress
-  let origin = null; // where the drag started
-
-  function end(result) {
-    overlay.hidden = true;
-    box.hidden = true;
-    origin = null;
-    document.removeEventListener("keydown", onKeyDown, true);
-    const done = finish;
-    finish = null;
-    done?.(result);
-  }
-
-  function onKeyDown(event) {
-    if (event.key !== "Escape") return;
-    // Escape here only leaves screenshot mode.
-    event.preventDefault();
-    event.stopPropagation();
-    end(null);
-  }
-
-  function regionTo(point) {
-    return {
-      left: Math.min(origin.x, point.x),
-      top: Math.min(origin.y, point.y),
-      right: Math.max(origin.x, point.x),
-      bottom: Math.max(origin.y, point.y),
-      get width() { return this.right - this.left; },
-      get height() { return this.bottom - this.top; },
-    };
-  }
-
-  overlay.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    overlay.setPointerCapture(event.pointerId);
-    origin = { x: event.clientX, y: event.clientY };
-  });
-  overlay.addEventListener("pointermove", (event) => {
-    if (!origin) return;
-    const region = regionTo({ x: event.clientX, y: event.clientY });
-    const bounds = overlay.getBoundingClientRect();
-    box.hidden = false;
-    box.style.left = `${region.left - bounds.left}px`;
-    box.style.top = `${region.top - bounds.top}px`;
-    box.style.width = `${region.width}px`;
-    box.style.height = `${region.height}px`;
-  });
-  overlay.addEventListener("pointerup", async (event) => {
-    if (!origin) return;
-    const region = regionTo({ x: event.clientX, y: event.clientY });
-    origin = null;
-    box.hidden = true;
-    if (region.width < MIN_REGION || region.height < MIN_REGION) return; // a click: keep waiting
-    let shot;
-    try {
-      shot = await cropRegion(container, region);
-    } catch (error) {
-      console.error(error);
-      onError("The screenshot could not be captured. Please try again.");
-      end(null);
-      return;
-    }
-    // Outside every page: keep waiting for a region that is on one.
-    if (shot) end(shot);
-  });
-  overlay.addEventListener("pointercancel", () => {
-    origin = null;
-    box.hidden = true;
-  });
-  // The pages still scroll under the overlay.
-  overlay.addEventListener(
-    "wheel",
-    (event) => {
-      event.preventDefault();
-      container.scrollBy(event.deltaX, event.deltaY);
-    },
-    { passive: false },
-  );
-
-  return {
-    start() {
-      end(null); // only one capture at a time
-      overlay.hidden = false;
-      document.addEventListener("keydown", onKeyDown, true);
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    },
-    cancel() {
-      end(null);
-    },
-    get active() {
-      return finish !== null;
-    },
-  };
-}
-
 /**
  * Wires the viewer to its DOM. onAddSelection({ text, page }) runs when the reader
  * adds selected text to the chat; onPageChange(page) runs when the current page is
@@ -508,15 +329,16 @@ export function createViewer(elements) {
       });
     },
   );
-  const regionCapture = createRegionCapture(stage, container, (message) =>
-    showError(message),
-  );
+  const regionSelect = createRegionSelect(stage, container);
+  let capturing = false; // whether the region being selected is for a screenshot
   const exerciseAudio = createExerciseAudio();
   const processedPages = createProcessedPages({
     ...processing,
     eventBus,
     pdfViewer,
     stage,
+    selectArea,
+    cancelSelectArea: () => regionSelect.cancel(),
     onError: (message) => showError(message),
     onPageDrawn: ({ description, pageView }) =>
       exerciseAudio.showOn({ bookId: openBookId, description, pageView }),
@@ -631,7 +453,7 @@ export function createViewer(elements) {
     findBar.reset();
     processedPages.close();
     exerciseAudio.close();
-    regionCapture.cancel();
+    regionSelect.cancel();
     loadingTask?.destroy();
     loadingTask = null;
     pdfViewer.setDocument(null);
@@ -730,12 +552,49 @@ export function createViewer(elements) {
 
   /** Screenshot mode over the open book's pages. Works without a text layer: it
    * crops what pdf.js drew. */
-  function captureRegion() {
-    if (!pdfViewer.pdfDocument || container.hidden) return Promise.resolve(null);
+  async function captureRegion() {
+    if (!pdfViewer.pdfDocument || container.hidden) return null;
     selectionPopup.hide();
     translation.hide();
     showError(null);
-    return regionCapture.start();
+    const selected = regionSelect.start({
+      hint: "Drag over the page to capture a region. Esc to cancel.",
+      // Outside every page this is null: the reader can try again.
+      onRegion: (region) => cropRegion(container, region),
+    });
+    capturing = true;
+    try {
+      return await selected;
+    } catch (error) {
+      console.error(error);
+      showError("The screenshot could not be captured. Please try again.");
+      return null;
+    } finally {
+      capturing = false;
+    }
+  }
+
+  /**
+   * Lets the reader select an area of one page, which stays marked until they confirm it or
+   * select another. refusal(page) tells why a page's areas can't be selected, or is null.
+   * Resolves to { page, box }, with box as in areaOfPage(), or to null if cancelled.
+   */
+  function selectArea({ hint, confirmLabel, refusal }) {
+    selectionPopup.hide();
+    translation.hide();
+    return regionSelect.start({
+      hint,
+      onRegion: (region) => {
+        const area = areaOfPage(container, region);
+        const refused = area && refusal(area.page);
+        regionSelect.setHint(refused || hint);
+        if (area && !refused) {
+          const { pageDiv, page, box } = area;
+          regionSelect.mark({ pageDiv, box, confirmLabel, value: { page, box } });
+        }
+        return null; // it ends with the button
+      },
+    });
   }
 
   /**
@@ -760,9 +619,11 @@ export function createViewer(elements) {
     pageContext,
     goToPage,
     captureRegion,
-    cancelCapture: () => regionCapture.cancel(),
+    cancelCapture() {
+      if (capturing) regionSelect.cancel();
+    },
     get capturing() {
-      return regionCapture.active;
+      return capturing;
     },
   };
 }

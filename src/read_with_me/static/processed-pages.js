@@ -1,6 +1,6 @@
 // Processed pages of the bundled book: the scan's text recognized and redrawn. This module
-// makes pdf.js show them, and owns their controls: Process, Original / Processed, and the
-// notices about pages that are being processed or failed.
+// makes pdf.js show them, and owns their controls: Process, Fix processed, Original /
+// Processed, and the notices about pages that are being processed or failed.
 
 import { withResetTime } from "./api.js";
 import { renderProcessedPage, textContentOf } from "./processed-page.js";
@@ -70,7 +70,9 @@ function describeError(error) {
 }
 
 /**
- * controls holds processButton and gets the view switch; notices go into stage.
+ * controls holds processButton and fixButton and gets the view switch; notices go into stage.
+ * selectArea({ hint, confirmLabel, refusal(page) }) lets the reader select the area to fix, and
+ * cancelSelectArea() ends that: see viewer.js.
  * onError(message) reports a page that can't be shown; onTextChange() runs when a page of
  * the open book got another text.
  *
@@ -83,12 +85,15 @@ function describeError(error) {
  * processed pages, so await it before giving the document to pdf.js.
  */
 export function createProcessedPages({
-  eventBus, pdfViewer, controls, processButton, stage, onError, onTextChange, onPageDrawn,
+  eventBus, pdfViewer, controls, processButton, fixButton, stage, selectArea, cancelSelectArea,
+  onError, onTextChange, onPageDrawn,
 }) {
   let book = null; // the open bundled book: { id, pages }, or null
   let generation = 0; // bumped by open() and close()
-  // Pages being processed or failed: { error } by page number. There is one bundled book,
-  // and its jobs go on while another book is open.
+  // What is going on with pages, by page number: { box, error, unchanged }. box is the area
+  // to fix, or null for the whole page. The page is being processed until there is an error,
+  // or unchanged is true because a fix found nothing better. There is one bundled book, and
+  // its jobs go on while another book is open.
   const jobs = new Map();
   // Pages whose processing ended while a book was being opened: its list may lack them.
   const processedMeanwhile = new Set();
@@ -234,21 +239,27 @@ export function createProcessedPages({
 
   // Controls ----------------------------------------------------------------------------
 
-  function noticeAbout(page, { error }) {
+  const isWorking = (page) => {
+    const job = jobs.get(page);
+    return job !== undefined && !job.error && !job.unchanged;
+  };
+
+  function noticeAbout(page, { box, error, unchanged }) {
     const notice = document.createElement("div");
     notice.className = "process-notice";
     const text = document.createElement("span");
     notice.append(text);
+    const dismiss = createButton("Dismiss", () => {
+      jobs.delete(page);
+      showControls();
+    });
     if (error) {
       notice.classList.add("failed");
-      text.textContent = `Page ${page} was not processed. ${error}`;
-      notice.append(
-        createButton("Retry", () => process(page)),
-        createButton("Dismiss", () => {
-          jobs.delete(page);
-          showControls();
-        }),
-      );
+      text.textContent = `Page ${page} was not ${box ? "fixed" : "processed"}. ${error}`;
+      notice.append(createButton("Retry", () => process(page, box)), dismiss);
+    } else if (unchanged) {
+      text.textContent = `Nothing changed on page ${page}: the area got no better reading.`;
+      notice.append(dismiss);
     } else {
       text.className = "working";
       text.textContent = `Processing page ${page}…`;
@@ -260,18 +271,20 @@ export function createProcessedPages({
     controls.hidden = !book;
     const page = pdfViewer.currentPageNumber;
     // The button already tells about the current page.
-    const worthNotice = [...jobs].filter(([number, job]) => job.error || number !== page);
+    const worthNotice = [...jobs].filter(([number]) => !isWorking(number) || number !== page);
     notices.hidden = !book || worthNotice.length === 0;
     notices.replaceChildren(...worthNotice.map(([number, job]) => noticeAbout(number, job)));
     if (!book) return;
     const isProcessed = book.pages.has(page);
-    const working = jobs.has(page) && !jobs.get(page).error;
+    const working = isWorking(page);
     processButton.disabled = working;
     processButton.classList.toggle("working", working);
     processButton.textContent = working ? "Processing…" : isProcessed ? "Reprocess" : "Process";
     processButton.title = isProcessed
       ? "Recognize and redraw the text of this page again"
       : "Recognize and redraw the text of this page";
+    fixButton.hidden = !isProcessed;
+    fixButton.disabled = working;
     viewSwitch.element.hidden = !isProcessed;
     viewSwitch.select(showsOriginal(page) ? "original" : "processed");
   }
@@ -306,30 +319,85 @@ export function createProcessedPages({
     throw Object.assign(new Error(message), { detail: { message } });
   }
 
-  async function process(page) {
-    if (!book || (jobs.has(page) && !jobs.get(page).error)) return;
+  /** Processes the page or, with a box, only fixes this area of it. */
+  async function process(page, box = null) {
+    if (!book || isWorking(page)) return;
     const { id, pages } = book;
-    jobs.set(page, { error: null });
+    jobs.set(page, { box });
     showControls();
     try {
-      // An unknown old version only means that waiting may end with the old result.
-      const old = await pages.get(page)?.description?.catch(() => null);
-      const description = await getJson(pageUrl(id, page), { method: "POST" }).catch((error) => {
-        if (error.status !== 409) throw error;
-        return waitForOther(id, page, old?.version);
-      });
+      // If it stays unknown, waiting may end with the old result, or a fix that changed
+      // nothing goes unnoticed.
+      const known = box ? descriptionOf(page) : pages.get(page)?.description;
+      const old = await known?.catch(() => null);
+      const description = await (box ? requestFix(id, page, box) : requestPage(id, page, old));
+      if (box && description.version === old?.version) {
+        jobs.set(page, { box, unchanged: true });
+        showControls();
+        return;
+      }
       jobs.delete(page);
       processedMeanwhile.add(page);
       // Without an open book there is nothing to show: opening it loads the new result.
       if (book) replace(page, { description: Promise.resolve(description), image: null });
     } catch (error) {
       console.error(error);
-      jobs.set(page, { error: describeError(error) });
+      jobs.set(page, { box, error: describeError(error) });
     }
     showControls();
   }
 
-  processButton.addEventListener("click", () => process(pdfViewer.currentPageNumber));
+  function requestPage(bookId, page, old) {
+    return getJson(pageUrl(bookId, page), { method: "POST" }).catch((error) => {
+      if (error.status !== 409) throw error;
+      return waitForOther(bookId, page, old?.version);
+    });
+  }
+
+  function requestFix(bookId, page, box) {
+    return getJson(`${pageUrl(bookId, page)}/fix`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ box }),
+    }).catch((error) => {
+      // Another tab's result would not be the fix asked for here, so there is no waiting.
+      if (error.status === 409) {
+        error.detail = { message: "It is already being processed. Please try again later." };
+      }
+      throw error;
+    });
+  }
+
+  processButton.addEventListener("click", () => {
+    cancelSelectArea();
+    process(pdfViewer.currentPageNumber);
+  });
+
+  /** Why no area of this page can be fixed; null if it can. */
+  function fixRefusal(page) {
+    if (!book?.pages.has(page)) {
+      return `Page ${page} is not processed. Select an area of a processed page.`;
+    }
+    if (isWorking(page)) return `Page ${page} is being processed. Select an area of another page.`;
+    return null;
+  }
+
+  // The button starts selecting, or ends it if it is on.
+  fixButton.addEventListener("click", async () => {
+    if (fixButton.getAttribute("aria-pressed") === "true") {
+      cancelSelectArea();
+      return;
+    }
+    const selected = selectArea({
+      hint: "Drag over the text to process again. Esc to cancel.",
+      confirmLabel: "Fix",
+      refusal: fixRefusal,
+    });
+    fixButton.setAttribute("aria-pressed", "true");
+    const area = await selected;
+    fixButton.setAttribute("aria-pressed", "false");
+    if (area) process(area.page, area.box);
+  });
 
   // ------------------------------------------------------------------------------------------
 

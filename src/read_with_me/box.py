@@ -18,6 +18,31 @@ class Box(NamedTuple):
         """Halfway between top and bottom: the level of a line."""
         return (self.top + self.bottom) / 2
 
+    def contains_middle_of(self, other: "Box") -> bool:
+        return (
+            self.left <= (other.left + other.right) / 2 <= self.right
+            and self.top <= other.middle <= self.bottom
+        )
+
+    def around(self, other: "Box") -> "Box":
+        """The smallest box that has both."""
+        return Box(
+            min(self.left, other.left),
+            min(self.top, other.top),
+            max(self.right, other.right),
+            max(self.bottom, other.bottom),
+        )
+
+    def on_page(self, part: "Box") -> "Box":
+        """This box, given in fractions of a part of the page, in fractions of the page."""
+        left, top = part.point_on_page(self.left, self.top)
+        right, bottom = part.point_on_page(self.right, self.bottom)
+        return Box(left, top, right, bottom)
+
+    def point_on_page(self, x: float, y: float) -> tuple[float, float]:
+        """The place on the page of a point given in fractions of this box."""
+        return self.left + x * (self.right - self.left), self.top + y * self.height
+
     def is_above_or_below(self, other: "Box") -> bool:
         """Whether some column of the page goes through both, at whatever height they are."""
         return min(self.right, other.right) > max(self.left, other.left)

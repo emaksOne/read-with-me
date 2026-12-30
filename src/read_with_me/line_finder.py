@@ -33,6 +33,11 @@ class FoundLine:
         """How much lower or higher the line ends than it starts."""
         return abs(self.corners[1][1] - self.corners[0][1])
 
+    def on_page(self, part: Box) -> "FoundLine":
+        """The line, found on an image of this part of the page, with its place on the page."""
+        a, b, c, d = (part.point_on_page(x, y) for x, y in self.corners)
+        return FoundLine(self.text, (a, b, c, d))
+
 
 class LineFinder(Protocol):
     def __call__(self, image: Image.Image) -> list[FoundLine]:
