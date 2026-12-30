@@ -586,6 +586,62 @@ body.resizing .viewer-container { pointer-events: none; }
   filter: none;
 }
 
+/* Exercise audio: play buttons over the printed headphone badges, and the player of the one
+   in use. Over the text layer, under the popups. Not selectable, so that neither using the
+   player nor selecting text across it mixes the two. */
+.audio-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+}
+.audio-layer:has(.audio-player) { z-index: 7; } /* over the badges of the next page */
+.audio-badge {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.audio-badge:hover { filter: brightness(1.15); }
+.audio-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.audio-badge svg { display: block; width: 100%; height: 100%; }
+.audio-player {
+  /* Above its badge, at --badge-top; on the top edge of the page if there is no room. */
+  --room: 46px;
+  position: absolute;
+  top: max(0px, calc(var(--badge-top) - var(--room)));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  font-size: 13px;
+  pointer-events: auto;
+}
+.audio-player.failed { --room: 66px; }
+.audio-row { display: flex; align-items: center; gap: 6px; }
+.audio-tracks { padding-left: 2px; white-space: nowrap; }
+.audio-seek { width: 120px; margin: 0; accent-color: var(--accent); }
+.audio-time {
+  min-width: 5.6em;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.audio-player .segmented .button { padding: 2px 7px; font-size: 12px; }
+.audio-error { padding-left: 4px; color: var(--error); font-size: 12px; }
+
 /* Chat */
 
 .chat-tab-bar {

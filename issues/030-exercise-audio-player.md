@@ -20,10 +20,18 @@ User stories 40-48. On a processed page every badge with tracks becomes a play b
 
 ## Acceptance criteria
 
-- [ ] Checked in Chrome on the real book: page 18 (tracks 7 and 12) and a badge with two tracks
-- [ ] Seeking, speed, exclusivity, zoom and scroll while playing
-- [ ] Both views, light and dark
+- [x] Checked in Chrome on the real book: page 18 (tracks 7 and 12) and a badge with two tracks
+- [x] Seeking, speed, exclusivity, zoom and scroll while playing
+- [x] Both views, light and dark
 
 ## Blocked by
 
 029
+
+## Implementation notes
+
+- `static/exercise-audio.js` has one `Audio` element, which is not in the page, and one player. pdf.js removes the layer with the badges and the player when it redraws a page; the module puts it back at once, with the keyboard focus.
+- The player opens above its badge, where it hides the least of the exercise. After the last track an exercise goes back to its first track, paused.
+- The speed is kept for all exercises until the page is reloaded.
+- A missing audio file is now a 404. It was a server error.
+- The two-track badge was checked with an edited description (tracks 27 and 28 on page 22): none of the pages processed so far has a printed one.

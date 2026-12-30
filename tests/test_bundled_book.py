@@ -242,3 +242,12 @@ def test_unknown_tracks_and_other_books_have_no_audio(config: Config) -> None:
             assert client.get(f"/api/books/{book['id']}/audio/{track}").status_code == 404, track
         assert client.get(f"/api/books/{other['id']}/audio/7").status_code == 404
         assert client.get("/api/books/999/audio/7").status_code == 404
+
+
+def test_a_track_whose_file_is_gone_is_not_found(config: Config) -> None:
+    write_archive(config, archive_entries(BOOK))
+    with started(config) as client:
+        [book] = client.get("/api/books").json()
+        (stored_pdf(config, book["id"]).parent / "audio" / "07.mp3").unlink()
+
+        assert client.get(f"/api/books/{book['id']}/audio/7").status_code == 404

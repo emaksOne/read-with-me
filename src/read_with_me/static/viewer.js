@@ -7,6 +7,7 @@ import "./vendor/pdfjs/pdf.min.mjs";
 import {
   EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer,
 } from "./vendor/pdfjs/pdf_viewer.mjs";
+import { createExerciseAudio } from "./exercise-audio.js";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { createTranslateMenu, createTranslation, sentenceAround } from "./translate.js";
@@ -522,6 +523,10 @@ export function createViewer(elements) {
       findBar.forgetMatches();
     },
   });
+  const exerciseAudio = createExerciseAudio();
+  processedPages.onPageDrawn(({ description, pageView }) =>
+    exerciseAudio.showOn({ bookId: openBookId, description, pageView }),
+  );
   let openBookId = null;
   let loadingTask = null;
   // The page to reopen at, until pdf.js has laid the pages out.
@@ -626,6 +631,7 @@ export function createViewer(elements) {
     highlights.clear();
     findBar.reset();
     processedPages.close();
+    exerciseAudio.close();
     regionCapture.cancel();
     loadingTask?.destroy();
     loadingTask = null;

@@ -11,7 +11,7 @@ function countLabel(query, { current, total }, state) {
 }
 
 /** A 16px stroked-icon button; label is its accessible name and tooltip. */
-function iconButton(label, path) {
+export function iconButton(label, path) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "icon-button";

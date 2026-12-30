@@ -136,6 +136,7 @@ def get_book_file(request: Request, book_id: int) -> FileResponse:
 
 @router.get("/{book_id}/audio/{track}")
 def get_audio_track(request: Request, book_id: int, track: int) -> FileResponse:
-    if not _is_bundled(request, book_id) or track not in TRACKS:
+    path = audio_path(_books_dir(request), book_id, track)
+    if not _is_bundled(request, book_id) or track not in TRACKS or not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio track not found.")
-    return FileResponse(audio_path(_books_dir(request), book_id, track), media_type="audio/mpeg")
+    return FileResponse(path, media_type="audio/mpeg")
