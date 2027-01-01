@@ -8,6 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from read_with_me.provider import ImagePart
+from tests.chat_helpers import ask, new_chat
+from tests.fake_provider import FakeProvider
 from tests.pdf_fixtures import Page, drawn_pdf, image_only_pdf
 
 LEFT = 72
@@ -289,6 +292,40 @@ def test_a_picture_has_the_announced_size_and_a_sharper_version(client: TestClie
     # Cut from the right place: the boxes' lines are black on white.
     assert min(shown.convert("L").tobytes()) < 100
     assert client.get(f"{page_url(book_id, 1)}/pictures/99").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "box"),
+    [
+        pytest.param(612, 792, (290, 300, 24, 24), id="tiny"),
+        pytest.param(8000, 8000, (100, 400, 7800, 7000), id="very large"),
+        pytest.param(14000, 2000, (100, 500, 13000, 12), id="very wide"),
+        pytest.param(2000, 14000, (500, 500, 12, 12000), id="very tall"),
+    ],
+)
+def test_a_picture_of_any_size_can_be_sent_to_the_chat(
+    client: TestClient, provider: FakeProvider, width: int, height: int, box: tuple[int, ...]
+) -> None:
+    page = Page(width=width, height=height).lines(LEFT, 100, PROSE)
+    x, y, w, h = box
+    book_id = upload(client, [page.image(x, y, w, h).lines(LEFT, height - 200, PROSE)])
+    [figure] = [b["picture"] for b in get_page(client, book_id)["blocks"] if b["type"] == "picture"]
+    url = f"{page_url(book_id, 1)}/pictures/{figure['id']}"
+    chat_id = new_chat(client, book_id)["id"]
+
+    png = client.get(url, params={"size": "chat"}).content
+    added = client.post(
+        f"/api/chats/{chat_id}/artifacts",
+        files={"image": ("screenshot.png", png, "image/png")},
+        data={"page": "1"},
+    )
+    ask(client, chat_id)
+
+    assert added.status_code == 201, added.text
+    assert ImagePart("image/png", png) in provider.last_request.user_content
+    size = Image.open(io.BytesIO(png)).size
+    assert max(size) <= 2000
+    assert min(size) >= 32  # anything thinner is hardly a picture to Claude
 
 
 def test_only_a_picture_with_a_version_may_be_kept_by_the_browser(client: TestClient) -> None:

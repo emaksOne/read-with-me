@@ -17,10 +17,10 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
  * Creates the view, closed. Returns { open(picture), mark(marks), close(), picture, actions }:
  * mark() shows highlights on the open picture (see drawMarks) in place of earlier ones; picture is
  * what open() was given, or null while closed: { page, label, width, height, screenUrl,
- * zoomUrl, … }. actions is an element under the picture for buttons about it; it takes no
- * room while it is empty.
+ * zoomUrl, … }. actions is an element beside the picture, never over it, for buttons about
+ * it. onOpen() runs when a picture was opened.
  */
-export function createPictureView() {
+export function createPictureView({ onOpen }) {
   const view = document.createElement("div");
   view.className = "picture-view";
   view.hidden = true;
@@ -195,6 +195,7 @@ export function createPictureView() {
     view.hidden = false;
     shell.inert = true;
     closeButton.focus({ preventScroll: true });
+    onOpen();
     draw();
     sharpen();
   }

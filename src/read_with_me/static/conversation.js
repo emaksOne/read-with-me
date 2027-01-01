@@ -177,7 +177,7 @@ function chipText(text) {
  * onThreadStarted(thread) runs when a draft's first message started a thread.
  * imageDialog shows a sent screenshot larger; noMessages is optional. Returns
  * { show(chatId | null), startDraft(parentChatId, quote), addArtifact(chatId,
- * { text, page } | { image: Blob, page } | { kind: "chat_text", text }), get chatId }.
+ * { text, page } | { image: Blob, page } | { kind: "chat_text", text }, { signal }), get chatId }.
  */
 export function createConversation(elements) {
   const {
@@ -392,9 +392,10 @@ export function createConversation(elements) {
    * Adds a passage ({ text, page }) or a screenshot ({ image: PNG Blob, page }) from
    * the book, or a passage quoted from the chat ({ kind: "chat_text", text }), to the
    * chat's pending artifacts, then focuses the input. The chat should be the shown one
-   * (or about to be: show() was called).
+   * (or about to be: show() was called). signal can abort it, with an Error fit to show.
+   * Resolves to null, or to why it failed, which the composer shows too.
    */
-  async function addArtifact(id, { text, image, page, kind }) {
+  async function addArtifact(id, { text, image, page, kind }, { signal } = {}) {
     // A show() in flight would otherwise replace the chips with a list fetched too early.
     await loading;
     await sending;
@@ -414,19 +415,25 @@ export function createConversation(elements) {
       };
     }
     try {
-      const response = await fetch(`/api/chats/${id}/artifacts`, request);
+      const response = await fetch(`/api/chats/${id}/artifacts`, { ...request, signal });
       if (!response.ok) throw new Error(await errorMessage(response));
       artifact = await response.json();
     } catch (error) {
       const what = image ? "screenshot" : "passage";
       if (chatId === id) showError(`Could not add the ${what}: ${describe(error)}`);
-      if (error instanceof TypeError) lost();
-      return;
+      if (error instanceof TypeError || signal?.aborted) {
+        if (loadedId === id) loadedId = null; // it may have arrived: look once the Mac is back
+        lost();
+      }
+      return describe(error);
     }
-    if (chatId !== id) return;
+    // A reply that just ended reloads the chat, maybe with a list from before this.
+    await loading;
+    if (chatId !== id) return null;
     if (!pending.some((a) => a.id === artifact.id)) pending.push(artifact);
     renderChips();
     input.focus();
+    return null;
   }
 
   function addNote(item, status, text) {

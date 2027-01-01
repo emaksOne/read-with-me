@@ -24,6 +24,8 @@ _MAX_ZOOM_PIXELS = 12_000_000
 # Claude scales anything larger down. The size limit is that of screenshots.
 _MAX_PNG_EDGE = 2000
 _MAX_PNG_SCALE = 4.0
+# A strip a few pixels thin shows nothing, so it gets a little of the page around it.
+_MIN_PNG_EDGE = 32
 _MAX_PNG_BYTES = 5 * 1024 * 1024
 # WebP can't hold more pixels on a side.
 _MAX_EDGE = 16_000
@@ -46,13 +48,29 @@ def zoom_picture(page: Any, box: Box) -> bytes:
 
 def chat_picture(page: Any, box: Box) -> bytes:
     """A PNG that the chat accepts as a screenshot."""
-    scale = min(_MAX_PNG_SCALE, _MAX_PNG_EDGE / max(box.width, box.height))
+    scale = min(_MAX_PNG_SCALE, _MAX_PNG_EDGE / max(1, box.width, box.height))
+    box = _at_least(_MIN_PNG_EDGE / scale, box, *page.get_size())
     while True:
         data = io.BytesIO()
         _render(page, box, scale).save(data, "PNG")
         if data.tell() <= _MAX_PNG_BYTES:
             return data.getvalue()
         scale *= 0.7
+
+
+def _at_least(side: float, box: Box, page_width: float, page_height: float) -> Box:
+    """The box, made at least this wide and high if the page has the room."""
+
+    def widened(start: float, end: float, room: float) -> tuple[float, float]:
+        size = min(side, room)
+        if end - start >= size:
+            return start, end
+        start = min(max(0, (start + end - size) / 2), room - size)
+        return start, start + size
+
+    left, right = widened(box.left, box.right, page_width)
+    top, bottom = widened(box.top, box.bottom, page_height)
+    return Box(left, top, right, bottom)
 
 
 def webp(image: Image.Image) -> bytes:

@@ -5,6 +5,7 @@
 // text-highlights.js colours what is highlighted, and picture-view.js shows a picture on the
 // whole screen.
 
+import { createAddPicture } from "./add-picture.js";
 import { errorMessage } from "./api.js";
 import { dataArrived, lost, onReturn, unpaired, unreachable } from "./connection.js";
 import { createPageWindow } from "./page-window.js";
@@ -95,9 +96,12 @@ function createTextSize({ button, panel, onChange }) {
 /**
  * Wires text mode to its DOM. onShowOriginal() runs when the reader asks for the original of a
  * page that has no text; onNoText() if the whole book turns out to have none.
+ * onAddPicture(picture, signal) and onPictureAdded() are for the picture on the whole screen
+ * (see createAddPicture).
  */
 export function createTextView({
   container, sizeButton, sizePanel, onPageChange, onError, onShowOriginal, onNoText,
+  onAddPicture, onPictureAdded,
 }) {
   let book = null;
   let loadTimer = 0;
@@ -105,7 +109,10 @@ export function createTextView({
   const converted = new Map(); // page → its JSON, used last comes last
   const failed = new Set(); // pages that wait for the Mac's return or a tap on Try again
 
-  const pictureView = createPictureView();
+  const pictureView = createPictureView({ onOpen: () => addPicture.update() });
+  const addPicture = createAddPicture({
+    view: pictureView, onAdd: onAddPicture, onAdded: onPictureAdded,
+  });
   const highlights = createTextHighlights({
     onChange(page) {
       const open = pictureView.picture;
