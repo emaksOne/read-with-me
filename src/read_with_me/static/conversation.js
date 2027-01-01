@@ -10,8 +10,10 @@
 
 import { errorMessage } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
+import { isPhone } from "./phone.js";
 
 const STATUS_POLL_MS = 1500;
+const STATUS_TIMEOUT_MS = 5000; // a request cut off by the device sleeping may never settle
 const IDLE = { replying: false, chat_id: null };
 const CHIP_TEXT_LENGTH = 80;
 
@@ -75,7 +77,7 @@ const replyStatus = {
     const epoch = this.epoch;
     let next;
     try {
-      const response = await fetch("/api/status");
+      const response = await fetch("/api/status", { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
       if (!response.ok) return;
       next = await response.json();
     } catch {
@@ -197,9 +199,13 @@ export function createConversation(elements) {
   // Settles once a send in progress is accepted or refused: until then the server may
   // or may not attach a passage added meanwhile, so adding one waits for it.
   let sending = Promise.resolve();
-  // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
-  // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
+  // The reply this tab is streaming: { chatId, bubble, accepted, connection }, kept so switching
+  // tabs and back shows it. accepted: the server took the message, so Stop applies to it. connection aborts the stream.
   let streaming = null;
+  // The chat whose reply this tab lost the stream of, until the saved reply can be loaded.
+  let interruptedId = null;
+  // Polls in a row that said the reply being streamed here is over.
+  let pollsPastEnd = 0;
   const remote = () => replyStatus.current;
 
   function showError(message) {
@@ -515,7 +521,9 @@ export function createConversation(elements) {
       if (scroller.scrollTop !== kept) scroller.scrollTop = kept;
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
-    setStreaming({ chatId: id, bubble: assistant, accepted: false });
+    setStreaming({
+      chatId: id, bubble: assistant, accepted: false, connection: new AbortController(),
+    });
     let settleSending;
     sending = new Promise((resolve) => {
       settleSending = resolve;
@@ -530,6 +538,7 @@ export function createConversation(elements) {
       return;
     }
 
+    const connection = streaming.connection;
     const message = { content, current_page: context.page, current_page_text: context.text };
     let response;
     let events;
@@ -542,6 +551,7 @@ export function createConversation(elements) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        signal: connection.signal,
       });
       if (!response.ok) throw new Error(await errorMessage(response));
       events = readEvents(response);
@@ -600,8 +610,12 @@ export function createConversation(elements) {
           finished = true;
         }
       }
-      if (!finished) addNote(assistant, "error", "The reply was cut off.");
+      if (!finished) {
+        interruptedId = id;
+        addNote(assistant, "error", "The reply was cut off.");
+      }
     } catch {
+      interruptedId = id;
       addNote(assistant, "error", "The connection to the app was lost.");
     } finally {
       // Frames don't run in a hidden tab, so the last text is rendered here, not left pending.
@@ -636,7 +650,26 @@ export function createConversation(elements) {
     }
   }
 
+  /**
+   * A device that slept during a reply comes back to a dead stream: one that failed, or one
+   * that never says so. The server finished the reply meanwhile, so once it says it is no
+   * longer replying, the saved messages are shown. Returns whether they are.
+   */
+  function recoverReply(next) {
+    const over = streaming?.accepted && next.chat_id !== streaming.chatId;
+    pollsPastEnd = over ? pollsPastEnd + 1 : 0;
+    // A single poll may only be ahead of the stream's last event.
+    if (pollsPastEnd >= 2) streaming.connection.abort();
+    if (streaming !== null || interruptedId === null || next.chat_id === interruptedId) return false;
+    const id = interruptedId;
+    interruptedId = null;
+    if (chatId !== id) return false;
+    show(id);
+    return true;
+  }
+
   function onStatus(before, next, polled) {
+    if (polled && recoverReply(next)) return;
     if (polled && next.chat_id !== before.chat_id && streaming === null) {
       // A reply started from another tab: its message may have renamed its chat.
       if (next.chat_id !== null) onSent(next.chat_id);
@@ -657,6 +690,8 @@ export function createConversation(elements) {
   stopButton.addEventListener("click", stop);
 
   input.addEventListener("keydown", (event) => {
+    // A phone's keyboard has no Shift+Enter: there Enter is a newline and Send sends.
+    if (isPhone) return;
     // Shift+Enter inserts a newline; Enter while an IME is composing confirms the text.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
