@@ -4,6 +4,7 @@
 // events, so the bar goes by selectionchange alone. The styles are in phone.css.
 
 import { BUSY_NOTE } from "./chat-selection.js";
+import { onReturn, unreachable } from "./connection.js";
 import { onReplyStatus, replyInProgress } from "./conversation.js";
 import { clearSelection } from "./phone.js";
 import { createTranslator, LANGUAGES, lastTarget, rememberTarget } from "./translate.js";
@@ -83,6 +84,11 @@ function createTranslateSheet(host) {
   // pointercancel.
   document.addEventListener("pointerup", (event) => {
     if (!sheet.hidden && !host.contains(event.target)) close();
+  });
+
+  // The Mac is back: try again what it didn't answer.
+  onReturn(() => {
+    if (passage && body.textContent.includes(unreachable())) translate();
   });
 
   return {

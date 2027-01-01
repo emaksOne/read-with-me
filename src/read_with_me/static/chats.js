@@ -4,6 +4,7 @@
 
 import { errorMessage } from "./api.js";
 import { confirmWith } from "./confirm.js";
+import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
 import { isPhone } from "./phone.js";
 
 /** fetch() that resolves to parsed JSON (null for 204) or throws an Error fit to show. */
@@ -15,7 +16,8 @@ async function request(url, options = {}) {
       headers: options.body ? { "Content-Type": "application/json" } : undefined,
     });
   } catch {
-    throw new Error("The app is not reachable.");
+    lost();
+    throw new Error(unreachable());
   }
   if (!response.ok) {
     const error = new Error(await errorMessage(response));
@@ -422,6 +424,11 @@ export function createChats(elements) {
   });
 
   newButton.addEventListener("click", () => createChat());
+
+  clearOnReturn(errorBox);
+  onReturn(() => {
+    if (bookId !== null && !loaded) open(bookId);
+  });
 
   render();
   return { open, close, refresh, ensureChat, addChat, activate, snapshot };

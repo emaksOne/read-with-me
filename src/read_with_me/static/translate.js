@@ -2,6 +2,7 @@
 // selection. A word or short phrase also gets its meaning in the sentence it sits in.
 // The last few results are kept in local storage, so repeating a selection costs no call.
 
+import { lost, unreachable } from "./connection.js";
 import { placePopup } from "./highlights.js";
 import { createChoiceMenu } from "./menu.js";
 
@@ -146,7 +147,8 @@ export function createTranslateMenu({ onTranslate, onResize }) {
 
 // Pop-up ----------------------------------------------------------------------
 
-function describeError(detail) {
+function describeError({ detail, noAnswer }) {
+  if (noAnswer) return `The translation failed: ${unreachable()}`;
   if (detail?.kind === "not_logged_in") return detail.message;
   if (detail?.kind === "usage_limit") return detail.message;
   return detail?.message ?? "The translation failed. Please try again.";
@@ -214,12 +216,16 @@ export function createTranslator({ show }) {
     } catch (error) {
       if (mine !== latest) return;
       console.error(error);
+      if (error instanceof TypeError) {
+        error.noAnswer = true;
+        lost();
+      }
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "button";
       retry.textContent = "Retry";
       retry.addEventListener("click", () => translate(request));
-      show([line("translate-error", describeError(error.detail)), retry], request);
+      show([line("translate-error", describeError(error)), retry], request);
     }
   }
 

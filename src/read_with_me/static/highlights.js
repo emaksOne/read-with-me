@@ -3,6 +3,7 @@
 // zoom. They live in their own layer between the page image and the text layer and
 // never touch the text, so selection, find and "Add to" work through them.
 
+import { lost, onReturn, unreachable } from "./connection.js";
 import { isMac } from "./layout.js";
 import { isPhone } from "./phone.js";
 
@@ -182,6 +183,7 @@ const clamp01 = (value) => Math.min(Math.max(value, 0), 1);
 export function createHighlights({ container, onError }) {
   let bookId = null;
   let highlights = []; // of the open book: { id, page, rects, text, color }
+  let loaded = false; // whether highlights are the open book's saved ones
   // Bumped on load() and clear(): requests that finish after see it changed and drop.
   let generation = 0;
 
@@ -213,7 +215,12 @@ export function createHighlights({ container, onError }) {
       return response;
     } catch (error) {
       console.error(error);
-      onError("The highlight could not be saved. Please try again.");
+      if (error instanceof TypeError) {
+        lost();
+        onError(`The highlight could not be saved: ${unreachable()}`);
+      } else {
+        onError("The highlight could not be saved. Please try again.");
+      }
       return null;
     }
   }
@@ -478,24 +485,36 @@ export function createHighlights({ container, onError }) {
     undo();
   });
 
-  return {
+  onReturn(() => {
+    if (bookId !== null && !loaded) api.load(bookId);
+  });
+
+  const api = {
     async load(id) {
       const current = ++generation;
       bookId = id;
+      loaded = false;
       highlights = [];
       hide();
       resetUndo();
       try {
         const response = await fetch(`/api/books/${id}/highlights`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const loaded = (await response.json()).map(toLocal);
+        const saved = (await response.json()).map(toLocal);
         if (current !== generation) return;
-        highlights = loaded;
+        highlights = saved;
+        loaded = true;
         renderAll();
       } catch (error) {
         // The book stays readable without its highlights.
         console.error(error);
-        if (current === generation) onError("Highlights could not be loaded.");
+        if (current !== generation) return;
+        if (error instanceof TypeError) {
+          lost();
+          onError(`The highlights could not be loaded: ${unreachable()}`);
+        } else {
+          onError("Highlights could not be loaded.");
+        }
       }
     },
     clear() {
@@ -509,4 +528,5 @@ export function createHighlights({ container, onError }) {
     partsOf,
     add,
   };
+  return api;
 }

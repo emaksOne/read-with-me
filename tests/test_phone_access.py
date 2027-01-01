@@ -14,12 +14,19 @@ from starlette.websockets import WebSocketDisconnect
 from read_with_me.access_gate import is_from_phone
 from read_with_me.app import create_app
 from read_with_me.config import Config
+from read_with_me.keep_awake import KeepAwake
 from read_with_me.pairing import Pairing
 from tests.clients import MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
 from tests.fake_provider import FakeProvider
+from tests.fake_sleep import RecordingSleepBlocker
 from tests.pdf_fixtures import text_pdf
 
 PAIRING_PAGE = "Scan the QR code on your Mac"
+
+
+def phone_app(config: Config) -> FastAPI:
+    """The app in phone mode, without keeping this Mac awake for real."""
+    return create_app(config, FakeProvider(), KeepAwake(RecordingSleepBlocker()))
 
 
 @pytest.fixture
@@ -34,7 +41,7 @@ def secret(phone_config: Config) -> str:
 
 @pytest.fixture
 def app(phone_config: Config, secret: str) -> Iterator[FastAPI]:
-    app = create_app(phone_config, provider=FakeProvider())
+    app = phone_app(phone_config)
     with mac_client(app):  # runs the app's start-up and shutdown
         yield app
 
@@ -149,7 +156,7 @@ def test_pairing_survives_a_restart(phone_config: Config, app: FastAPI, secret: 
     phone = other_device(app)
     pair(phone, secret)
 
-    restarted = create_app(phone_config, provider=FakeProvider())
+    restarted = phone_app(phone_config)
     with mac_client(restarted):
         same_phone = other_device(restarted)
         same_phone.cookies = phone.cookies

@@ -5,6 +5,7 @@
 
 import { errorMessage } from "./api.js";
 import { confirmWith } from "./confirm.js";
+import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
 import { clearSelection, isPhone } from "./phone.js";
 
 const MAIN = "main";
@@ -139,6 +140,7 @@ export function createThreads(elements) {
       if (!response.ok) throw new Error(await errorMessage(response));
       fresh = await response.json();
     } catch {
+      lost();
       return; // the threads stay as they were; not worth interrupting the reader for
     }
     if (token !== generation) return;
@@ -171,7 +173,8 @@ export function createThreads(elements) {
       // 404: already gone, which is what the reader wanted.
       if (!response.ok && response.status !== 404) throw new Error(await errorMessage(response));
     } catch (error) {
-      const reason = error instanceof TypeError ? "the app is not reachable." : error.message;
+      if (error instanceof TypeError) lost();
+      const reason = error instanceof TypeError ? unreachable() : error.message;
       showError(`Could not delete “${thread.title}”: ${reason}`);
       return;
     }
@@ -199,6 +202,9 @@ export function createThreads(elements) {
     if (shown === null || document.querySelector("dialog[open]")) return;
     close();
   });
+
+  clearOnReturn(errorBox);
+  onReturn(load); // also finds a thread whose start was cut off
 
   render();
   return { setChat, openDraft, started };

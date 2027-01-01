@@ -5,6 +5,9 @@ import { createBookmarks } from "./bookmarks.js";
 import { createChatSelection } from "./chat-selection.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
+import {
+  clearOnReturn, lost, onReturn, unreachable, watchConnection,
+} from "./connection.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
 import { createMessageSource } from "./passage.js";
@@ -286,7 +289,8 @@ async function deleteBook(book) {
   try {
     response = await fetch(`/api/books/${book.id}`, { method: "DELETE" });
   } catch {
-    showError([`Could not delete “${book.title}”: the app is not reachable.`]);
+    showError([`Could not delete “${book.title}”: ${unreachable()}`]);
+    lost();
     return;
   }
   // 404: already gone, which is what the reader wanted.
@@ -344,13 +348,17 @@ function renderBooks(books) {
   markOpenBook();
 }
 
+let libraryLoaded = false; // whether the list shows the latest books
+
 /** Loads the library; resolves to the books, or null if it could not be loaded. */
 async function loadBooks() {
+  libraryLoaded = false;
   let response;
   try {
     response = await fetch("/api/books");
   } catch {
-    showError(["Could not load the library: the app is not reachable."]);
+    showError([`Could not load the library: ${unreachable()}`]);
+    lost();
     return null;
   }
   if (!response.ok) {
@@ -358,6 +366,7 @@ async function loadBooks() {
     return null;
   }
   const books = await response.json();
+  libraryLoaded = true;
   renderBooks(books);
   return books;
 }
@@ -379,7 +388,8 @@ async function uploadBooks(files) {
         if (response.ok) lastAddedId = (await response.json()).id;
         else errors.push(await errorMessage(response));
       } catch {
-        errors.push(`Could not add “${file.name}”: the app is not reachable.`);
+        errors.push(`Could not add “${file.name}”: ${unreachable()}`);
+        lost();
       }
     }
   } finally {
@@ -431,8 +441,17 @@ library.addEventListener("drop", (event) => {
 window.addEventListener("dragover", (event) => event.preventDefault());
 window.addEventListener("drop", (event) => event.preventDefault());
 
-loadBooks().then((books) => {
-  if (!books || books.length === 0) return;
+/** Loads the library and opens the book that was open last. */
+async function start() {
+  const books = await loadBooks();
+  if (!books || books.length === 0 || openBookId !== null) return;
   const remembered = books.find((book) => book.id === rememberedBookId());
   openBook((remembered ?? books[0]).id);
+}
+
+clearOnReturn(errorBox);
+onReturn(() => {
+  if (!libraryLoaded) start();
 });
+watchConnection();
+start();

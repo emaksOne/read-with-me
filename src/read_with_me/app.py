@@ -3,7 +3,7 @@
 import asyncio
 import threading
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -20,7 +20,9 @@ from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
 from read_with_me.highlights_api import router as highlights_router
 from read_with_me.ingestion import backfill_table_of_contents
+from read_with_me.keep_awake import Caffeinate, KeepAwake
 from read_with_me.pairing import Pairing
+from read_with_me.phone_api import router as phone_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
@@ -29,9 +31,15 @@ from read_with_me.translate_api import router as translate_router
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
-    """The app; provider defaults to Claude through the reader's subscription."""
+def create_app(
+    config: Config,
+    provider: ChatProvider | None = None,
+    keep_awake: KeepAwake | None = None,
+) -> FastAPI:
+    """The app; provider defaults to Claude through the reader's subscription, keep_awake
+    (used in phone mode only) to holding this Mac awake for real."""
     chat_provider = provider if provider is not None else ClaudeProvider()
+    awake = (keep_awake or KeepAwake(Caffeinate())) if config.phone else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -43,6 +51,7 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
             storage, chat_provider, app.state.books_dir, web_search=config.web_search
         )
         app.state.chat_service = chat_service
+        app.state.keep_awake = awake
         # Books added before default bookmarks existed get theirs, off the start-up path.
         backfill_done = threading.Event()
         app.state.toc_backfill_done = backfill_done
@@ -55,7 +64,12 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
 
         backfill_task = asyncio.create_task(asyncio.to_thread(backfill))
         try:
-            yield
+            # Any chat's or thread's reply, also one the Mac's own browser asked for.
+            def reply_in_progress() -> bool:
+                return chat_service.replying_chat_id is not None
+
+            async with awake.running(reply_in_progress) if awake else nullcontext():
+                yield
         finally:
             await backfill_task
             # A reply still running at shutdown is saved as stopped before storage closes.
@@ -84,6 +98,7 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app.include_router(highlights_router)
     app.include_router(bookmarks_router)
     app.include_router(translate_router)
+    app.include_router(phone_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
