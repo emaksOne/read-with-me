@@ -1,6 +1,6 @@
 ---
 title: "Show highlights in text mode"
-labels: [blocked]
+labels: [ready-for-agent]
 status: open
 ---
 

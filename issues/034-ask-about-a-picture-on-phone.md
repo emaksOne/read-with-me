@@ -1,6 +1,6 @@
 ---
 title: "Phone: add a diagram to the chat"
-labels: [blocked]
+labels: [ready-for-agent]
 status: open
 ---
 
