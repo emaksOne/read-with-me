@@ -1,7 +1,7 @@
 ---
 title: "Add to <chat>: choose which chat a PDF selection goes to"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

@@ -1,7 +1,7 @@
 ---
 title: "Spec: read on the iPhone over home Wi-Fi"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 > Extends 000-spec.md. Build this through its slices, 028–035, in the order given under Further Notes. Don't implement this file as one piece of work.

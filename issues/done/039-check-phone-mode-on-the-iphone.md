@@ -1,7 +1,7 @@
 ---
 title: "Check phone mode on the iPhone"
 labels: [ready-for-human]
-status: open
+status: done
 ---
 
 ## Parent
