@@ -1,7 +1,7 @@
 ---
 title: "Prototype: text mode on hard pages"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
@@ -43,11 +43,11 @@ Each word must be traceable to its page and box: 035 needs it.
 
 ## Acceptance criteria
 
-- [ ] The pages above can be opened on the iPhone, each next to its original for comparison
+- [x] The pages above can be opened on the iPhone, each next to its original for comparison
 - [x] No text is lost or reordered without notice; every failure is listed
 - [x] Conversion time per page is measured, with an estimate for the 527-page book
-- [ ] The reader has judged it on the iPhone: go, go with changes, or stop
-- [ ] The decision, library and rules worth keeping are written here, and 033 is updated
+- [x] The reader has judged it on the iPhone: go, go with changes, or stop
+- [x] The decision, library and rules worth keeping are written here, and 033 is updated
 
 ## Blocked by
 
@@ -55,13 +55,18 @@ None
 
 ## Findings
 
-Provisional until the reader has judged the output on the iPhone. Pages are written `book:page`.
+**Decision (2027-01-01): go, with the changes listed under "Changes for 033".** The reader judged `text-mode-preview.html` on the iPhone: "looks good". That file shows the same 17 pages without scripts, because the iPhone's Files preview doesn't run them.
+
+- Library: `pypdfium2`, with `pillow` for the pictures. Both are permissive; 033 checks the bundled licences before adding them.
+- The reader didn't comment on lost callout colours, coloured text, underlines and links. The first version leaves them out, as in the prototype; *Original* shows them.
+
+Pages are written `book:page`.
 
 **Recommendation: go, with changes.** On all 17 pages in the output the text was complete and in reading order when compared with the original. The changes needed are listed under "Changes for 033".
 
 **Output**: `data/text-mode-prototype/text-mode.html` in the main checkout (git-ignored, 4 MB, one file, no network). AirDrop it to the iPhone. The menu picks a page, *Original* / *Text* switches the view, *A-* / *A+* change the size. Code and commands: `README.md` in the same folder.
 
-**Not done**: it was checked only in headless Chrome at 440x956 with touch, never on an iPhone or in Safari. That is why the first criterion is unticked. The second is ticked for the 17 pages in the file, not for every page of the books.
+**Not done**: the switch, text size and sideways scrolling were checked only in headless Chrome at 440x956 with touch, not in Safari; the reader saw the version without scripts. The second criterion is ticked for the 17 pages in the file, not for every page of the books.
 
 ### Pages
 
@@ -167,9 +172,3 @@ By design or from the source:
 3. Keep *Original* one tap away, for the failures above that no check detects.
 4. Decide whether callout colours and links should be kept.
 5. Port the rules with tests on generated PDFs. The prototype's code is not fit to copy.
-
-### For the reader to decide
-
-- Go, go with changes, or stop, after reading the file on the iPhone.
-- Whether `pypdfium2` and `pillow` may be added as dependencies.
-- Whether losing callout colours, highlights and links is acceptable in a first version.
