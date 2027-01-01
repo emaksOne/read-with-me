@@ -158,6 +158,21 @@ def test_last_page_outside_the_book_is_rejected(client: TestClient) -> None:
     assert client.get(f"/api/books/{book['id']}").json()["last_page"] == 2
 
 
+def test_a_device_that_missed_a_page_change_does_not_overwrite_it(client: TestClient) -> None:
+    book = upload(client, text_pdf(PAGES)).json()
+    url = f"/api/books/{book['id']}"
+    client.patch(url, json={"last_page": 3, "expected_last_page": 1})
+
+    stale = client.patch(url, json={"last_page": 2, "expected_last_page": 1})
+
+    assert stale.status_code == 409
+    assert client.get(url).json()["last_page"] == 3
+    # The same page again, as when the answer to the first request was lost.
+    assert client.patch(url, json={"last_page": 3, "expected_last_page": 1}).status_code == 200
+    assert client.patch(url, json={"last_page": 2, "expected_last_page": 3}).status_code == 200
+    assert client.get(url).json()["last_page"] == 2
+
+
 def test_deleted_book_is_gone_from_the_library_and_from_disk(
     client: TestClient, config: Config
 ) -> None:

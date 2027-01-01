@@ -122,6 +122,7 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 
 **Data and API**
 - No change to the existing tables is expected. Reading position stays the page number; text size and the chosen view live in the phone's browser.
+- An open page goes to the page last read on another device when the reader comes back to it: the tab is shown or focused again, or is used after 5 seconds without input. Who is reading there isn't moved. With `expected_last_page`, saving a page is refused (409) if another device moved on meanwhile, so an old position never replaces a newer one.
 - New API: pairing, heartbeat with the remaining time, converted pages and their pictures. Artifacts, threads, translation, bookmarks and highlights reuse today's API.
 
 ## Testing Decisions
