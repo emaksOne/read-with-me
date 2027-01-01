@@ -2,6 +2,7 @@
 // everything else, so closing it leaves the book exactly as it was.
 
 import { dataArrived, lost, onReturn } from "./connection.js";
+import { drawMarks } from "./text-highlights.js";
 
 const MAX_ZOOM = 8; // times the size at which it fits the screen
 const DOUBLE_TAP_ZOOM = 3;
@@ -13,7 +14,8 @@ const TAP_REACH = 10; // px a finger may move in a tap
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 
 /**
- * Creates the view, closed. Returns { open(picture), close(), picture, actions }: picture is
+ * Creates the view, closed. Returns { open(picture), mark(marks), close(), picture, actions }:
+ * mark() shows highlights on the open picture (see drawMarks) in place of earlier ones; picture is
  * what open() was given, or null while closed: { page, label, width, height, screenUrl,
  * zoomUrl, … }. actions is an element under the picture for buttons about it; it takes no
  * room while it is empty.
@@ -39,7 +41,9 @@ export function createPictureView() {
   stage.className = "picture-view-stage";
   const image = document.createElement("img");
   image.draggable = false;
-  stage.append(image);
+  const marks = document.createElement("div");
+  marks.className = "picture-marks";
+  stage.append(image, marks);
   const actions = document.createElement("div");
   actions.className = "picture-view-actions";
   view.append(header, stage, actions);
@@ -79,10 +83,12 @@ export function createPictureView() {
     const x = along(width, stage.clientWidth, center.x);
     const y = along(height, stage.clientHeight, center.y);
     center = { x: x.at, y: y.at };
-    image.style.width = `${width}px`;
-    image.style.height = `${height}px`;
-    image.style.left = `${x.start}px`;
-    image.style.top = `${y.start}px`;
+    for (const { style } of [image, marks]) {
+      style.width = `${width}px`;
+      style.height = `${height}px`;
+      style.left = `${x.start}px`;
+      style.top = `${y.start}px`;
+    }
   }
 
   /** Changes the zoom, moving what is at one point of the stage to another. */
@@ -200,6 +206,7 @@ export function createPictureView() {
     view.hidden = true;
     shell.inert = false;
     image.removeAttribute("src"); // frees a large picture
+    marks.replaceChildren();
     if (openedBy?.isConnected) openedBy.focus({ preventScroll: true });
     openedBy = null;
   }
@@ -211,6 +218,7 @@ export function createPictureView() {
 
   return {
     open,
+    mark: (shown) => drawMarks(marks, shown),
     close,
     actions,
     get picture() {

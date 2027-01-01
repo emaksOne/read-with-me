@@ -19,18 +19,21 @@ function create(tag, className, ...children) {
  * when the reader taps one, with { id, box, width, height, text, label }.
  * Returns { blocks, items }: the elements in order, and every word and picture in reading
  * order as { element, box, kind }, box being [x, y, width, height] in fractions of the page
- * and kind "word" or "picture".
+ * and kind "word" or "picture". highlight_items.py counts them in the same order. A picture's
+ * item also has its id and its layer, an element over the picture to draw on; the two are in
+ * a frame of their own.
  */
 export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
   const items = [];
 
-  function word({ text, box, style = "", script }, className = "") {
+  function word({ text, box, style = "", script }) {
     const classes = [...style].map((letter) => STYLE_CLASSES[letter]);
-    const element = create("span", [className, ...classes, script].filter(Boolean).join(" "), text);
+    const element = create("span", [...classes, script].filter(Boolean).join(" "), text);
     items.push({ element, box, kind: "word" });
     return element;
   }
 
+  /** The picture's frame, which has the size; the picture fills it. */
   function picture(data, label) {
     const image = document.createElement("img");
     // Before src: the picture's place is kept while it loads.
@@ -50,17 +53,19 @@ export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
       open();
     });
     image.src = pictureUrl(data.id);
-    items.push({ element: image, box: data.box, kind: "picture" });
-    return image;
+    const layer = create("span", "picture-marks");
+    items.push({ element: image, box: data.box, kind: "picture", id: data.id, layer });
+    return create("span", "picture-frame", image, layer);
   }
 
   function inlinePicture(data) {
-    const image = picture(data, data.text || "Formula");
-    image.className = "inline-picture";
-    image.dataset.text = data.text;
-    image.style.height = `${data.height_em}em`;
-    image.style.verticalAlign = `${-data.drop_em}em`;
-    return image;
+    const frame = picture(data, data.text || "Formula");
+    frame.classList.add("inline-picture");
+    frame.dataset.text = data.text;
+    frame.style.width = `${(data.height_em * data.width) / data.height}em`;
+    frame.style.height = `${data.height_em}em`;
+    frame.style.verticalAlign = `${-data.drop_em}em`;
+    return frame;
   }
 
   /** Appends the spans to the element, with a space before each one that isn't glued. */
@@ -81,7 +86,7 @@ export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
     const element = create("div", `${textClass(block)} list-item`);
     element.style.setProperty("--level", block.level);
     // A plain bullet is drawn by the styles, so that it isn't part of selected text.
-    if (block.marker) element.append(word(block.marker, "marker"), " ");
+    if (block.marker) element.append(create("div", "marker", word(block.marker)), " ");
     else element.classList.add("bulleted");
     element.append(appendSpans(create("div", "list-text"), block.spans));
     return element;
@@ -106,8 +111,8 @@ export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
       appendSpans(create("figcaption", "text-block"), block.caption);
     const above = block.caption && block.caption_above;
     if (above) element.append(caption());
-    const image = picture(block.picture, PICTURE_NAMES[block.kind] ?? "Picture");
-    element.append(create("div", "picture-scroller", image));
+    const frame = picture(block.picture, PICTURE_NAMES[block.kind] ?? "Picture");
+    element.append(create("div", "picture-scroller", frame));
     if (block.caption && !above) element.append(caption());
     return element;
   }
