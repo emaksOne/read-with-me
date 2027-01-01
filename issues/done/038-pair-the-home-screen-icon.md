@@ -1,7 +1,7 @@
 ---
 title: "Phone mode: pair the Home Screen icon with a typed code"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

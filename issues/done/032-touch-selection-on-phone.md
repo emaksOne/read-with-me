@@ -1,7 +1,7 @@
 ---
 title: "Phone: ask, translate and quick question from selected text"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

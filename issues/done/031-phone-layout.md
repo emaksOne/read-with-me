@@ -1,7 +1,7 @@
 ---
 title: "Phone layout: book, library and chat one at a time"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

@@ -1,7 +1,7 @@
 ---
 title: "Phone mode: open the app to a paired iPhone"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

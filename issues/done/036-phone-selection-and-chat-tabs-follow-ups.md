@@ -1,7 +1,7 @@
 ---
 title: "Phone: choose the chat and the language, and keep chat tabs from scrolling vertically"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

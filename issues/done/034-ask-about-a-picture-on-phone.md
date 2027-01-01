@@ -1,7 +1,7 @@
 ---
 title: "Phone: add a diagram to the chat"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

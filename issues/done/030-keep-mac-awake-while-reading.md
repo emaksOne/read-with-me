@@ -1,7 +1,7 @@
 ---
 title: "Phone mode: keep the Mac awake while I read"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

@@ -1,7 +1,7 @@
 ---
 title: "Phone mode: an address the iPhone can always find, and no second copy of the app"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
@@ -32,7 +32,7 @@ status: open
 - [x] A name that can't be announced leads to a QR code with a working link
 - [x] The normal start announces nothing
 - [x] A second start on the same port is refused with a clear message, in every combination of modes
-- [ ] Scanning the QR code on the iPhone opens the app
+- [x] Scanning the QR code on the iPhone opens the app (reader, 2027-01-01)
 
 ## Blocked by
 

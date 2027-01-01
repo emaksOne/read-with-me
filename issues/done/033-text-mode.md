@@ -1,7 +1,7 @@
 ---
 title: "Text mode: reflowed pages on the phone"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent

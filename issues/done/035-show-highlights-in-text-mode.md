@@ -1,7 +1,7 @@
 ---
 title: "Show highlights in text mode"
 labels: [ready-for-agent]
-status: open
+status: done
 ---
 
 ## Parent
