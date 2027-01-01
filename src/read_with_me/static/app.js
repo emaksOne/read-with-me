@@ -10,6 +10,7 @@ import {
 } from "./connection.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
+import { createPhoneLayout, isPhone } from "./phone.js";
 import { createTheme } from "./theme.js";
 import { createThreads } from "./threads.js";
 import { createTranslation, sentenceAround } from "./translate.js";
@@ -25,7 +26,7 @@ const statusBox = document.getElementById("library-status");
 const deleteDialog = document.getElementById("delete-dialog");
 const deleteDialogBook = document.getElementById("delete-dialog-book");
 
-const layout = createLayout({
+const layout = (isPhone ? createPhoneLayout : createLayout)({
   shell: document.querySelector(".shell"),
   library: {
     pane: library,
@@ -39,13 +40,19 @@ const layout = createLayout({
   },
 });
 
+/** Goes to a page of the open book, and brings the book into view. */
+function goToPage(page) {
+  viewer.goToPage(page);
+  layout.showBook();
+}
+
 const bookmarks = createBookmarks({
   control: document.getElementById("bookmark-control"),
   section: document.getElementById("bookmarks"),
   list: document.getElementById("bookmark-list"),
   emptyNote: document.getElementById("bookmarks-empty"),
   errorBox: document.getElementById("bookmarks-error"),
-  onGoToPage: (page) => viewer.goToPage(page), // runs on a click, after viewer exists
+  onGoToPage: goToPage, // runs on a click, after viewer exists
 });
 
 const viewer = createViewer({
@@ -80,7 +87,7 @@ const conversation = createConversation({
   stopButton: document.getElementById("composer-stop"),
   getPageContext: () => viewer.pageContext(),
   onSent: () => chats.refresh(),
-  onJumpToPage: (page) => viewer.goToPage(page),
+  onJumpToPage: goToPage,
   imageDialog: document.getElementById("image-dialog"),
 });
 // A quick question thread's conversation, in its popup over the chat.
@@ -95,7 +102,7 @@ const threadConversation = createConversation({
   stopButton: document.getElementById("thread-stop"),
   getPageContext: () => viewer.pageContext(),
   onSent: () => {},
-  onJumpToPage: (page) => viewer.goToPage(page),
+  onJumpToPage: goToPage,
   onThreadStarted: (thread) => threads.started(thread),
   imageDialog: document.getElementById("image-dialog"),
 });
@@ -282,7 +289,10 @@ function renderBooks(books) {
       button.type = "button";
       button.className = "book";
       button.dataset.bookId = String(book.id);
-      button.addEventListener("click", () => openBook(book.id));
+      button.addEventListener("click", () => {
+        openBook(book.id);
+        layout.showBook();
+      });
       const title = document.createElement("span");
       title.className = "book-title";
       title.textContent = book.title;

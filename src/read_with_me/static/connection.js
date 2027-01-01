@@ -88,6 +88,7 @@ function clearErrorBoxes() {
 
 // The bar -------------------------------------------------------------------
 
+// The phone layout is fixed to the screen: phone.css makes room by --message-bar.
 const bar = document.createElement("div");
 bar.className = "connection-bar";
 bar.hidden = true;
@@ -123,7 +124,12 @@ function render() {
   bar.classList.toggle("problem", problem !== null);
   closeButton.hidden = problem !== null;
   bar.hidden = !message;
+  document.documentElement.classList.toggle("has-message-bar", !!message);
 }
+
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--message-bar", `${bar.offsetHeight}px`);
+}).observe(bar);
 
 // The heartbeat -------------------------------------------------------------
 

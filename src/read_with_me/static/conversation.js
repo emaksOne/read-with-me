@@ -11,11 +11,13 @@
 import { errorMessage } from "./api.js";
 import { clearOnReturn, dataArrived, lost, onReturn, unreachable } from "./connection.js";
 import { renderMarkdown } from "./markdown.js";
+import { isPhone } from "./phone.js";
 
 const STATUS_POLL_MS = 1500;
-const STATUS_TIMEOUT_MS = 4_000;
+const STATUS_TIMEOUT_MS = 4_000; // a request cut off by the device sleeping may never settle
 // A reply's stream that goes on this many polls after the reply ended is a dead connection.
-const POLLS_TO_GIVE_UP = 3;
+// A single poll may only be ahead of the stream's last event.
+const POLLS_TO_GIVE_UP = 2;
 const IDLE = { replying: false, chat_id: null };
 const CHIP_TEXT_LENGTH = 80;
 
@@ -79,10 +81,7 @@ const replyStatus = {
     const epoch = this.epoch;
     let next;
     try {
-      // A sleeping Mac never answers, and an unanswered poll would hold up all later ones.
-      const response = await fetch("/api/status", {
-        signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
-      });
+      const response = await fetch("/api/status", { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
       if (!response.ok) return;
       next = await response.json();
     } catch {
@@ -206,12 +205,12 @@ export function createConversation(elements) {
   // Settles once a send in progress is accepted or refused: until then the server may
   // or may not attach a passage added meanwhile, so adding one waits for it.
   let sending = Promise.resolve();
-  // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
-  // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
-  // giveUp() ends its request as if the connection had failed.
+  // The reply this tab is streaming: { chatId, bubble, accepted, connection }, kept so
+  // switching tabs and back shows it. accepted: the server took the message, so Stop
+  // applies to it. connection aborts the stream.
   let streaming = null;
-  // Status polls in a row that said the reply being streamed is over.
-  let pollsAfterEnd = 0;
+  // Polls in a row that said the reply being streamed here is over.
+  let pollsPastEnd = 0;
   // The chat whose messages the list shows; not chatId while they load or if that failed.
   let loadedId = null;
   // A message that may or may not have reached the Mac: { chatId, content, count }, count
@@ -548,9 +547,8 @@ export function createConversation(elements) {
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
     const connection = new AbortController();
-    const giveUp = () => connection.abort(new TypeError("The connection was lost"));
-    setStreaming({ chatId: id, bubble: assistant, accepted: false, giveUp });
-    pollsAfterEnd = 0;
+    setStreaming({ chatId: id, bubble: assistant, accepted: false, connection });
+    pollsPastEnd = 0;
     const count = list.children.length;
     let settleSending;
     sending = new Promise((resolve) => {
@@ -689,11 +687,23 @@ export function createConversation(elements) {
     }
   }
 
+  /** Gives up the connection a request waits on: it fails like any other lost one. */
+  function giveUp() {
+    streaming.connection.abort(new TypeError("The connection was lost"));
+  }
+
+  /**
+   * A device that slept during a reply may come back to a stream that never says it is
+   * dead. The server finished the reply meanwhile, and says it is no longer replying.
+   */
+  function dropDeadStream(next) {
+    const over = streaming?.accepted && next.chat_id !== streaming.chatId;
+    pollsPastEnd = over ? pollsPastEnd + 1 : 0;
+    if (pollsPastEnd >= POLLS_TO_GIVE_UP) giveUp();
+  }
+
   function onStatus(before, next, polled) {
-    if (polled && streaming?.accepted) {
-      pollsAfterEnd = next.chat_id === streaming.chatId ? 0 : pollsAfterEnd + 1;
-      if (pollsAfterEnd >= POLLS_TO_GIVE_UP) streaming.giveUp();
-    }
+    if (polled) dropDeadStream(next);
     if (polled && next.chat_id !== before.chat_id && streaming === null) {
       // A reply started from another tab: its message may have renamed its chat.
       if (next.chat_id !== null) onSent(next.chat_id);
@@ -714,6 +724,8 @@ export function createConversation(elements) {
   stopButton.addEventListener("click", stop);
 
   input.addEventListener("keydown", (event) => {
+    // A phone's keyboard has no Shift+Enter: there Enter is a newline and Send sends.
+    if (isPhone) return;
     // Shift+Enter inserts a newline; Enter while an IME is composing confirms the text.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -730,7 +742,7 @@ export function createConversation(elements) {
   };
   clearOnReturn(errorBox);
   onReturn(({ wasAway }) => {
-    if (wasAway && streaming && !streaming.accepted) streaming.giveUp();
+    if (wasAway && streaming && !streaming.accepted) giveUp();
     else if (chatId !== null && loadedId !== chatId) show(chatId);
   });
   replyStatus.listeners.add(onStatus);

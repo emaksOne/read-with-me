@@ -40,6 +40,17 @@ Pictures keep their original colours in dark mode. Scanned books open as origina
 - Book text is untrusted: insert it as text, never as HTML.
 - Load pages near the screen only. Give pictures their dimensions up front, so the text doesn't jump.
 
+## Provisional findings from 028, pending the reader's decision
+
+Not a decision: 028 still needs the reader's judgement on the iPhone. Details, rules and failures are in its Findings section.
+
+- Recommendation: go, with changes. Library: `pypdfium2` (permissive), plus `pillow` for the pictures.
+- The 527-page book converts in 13 s on the Mac; the slowest book, 307 pages, takes 37 s.
+- Full-screen zoom is required: labels in wide diagrams are too small at phone width.
+- Check every page for lost or repeated words, and show the page as a picture if the check fails.
+- Some failures pass that check, so the **Original** button must stay within reach.
+- Callout colours, highlights and links are lost in text unless this issue adds them.
+
 ## Acceptance criteria
 
 - [ ] Books 2, 6, 7, 9 and 12 are readable in text mode without sideways scrolling of prose
