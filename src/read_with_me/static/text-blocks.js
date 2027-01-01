@@ -6,6 +6,9 @@ const PICTURE_NAMES = {
   page: "Original page",
 };
 const STYLE_CLASSES = { b: "bold", i: "italic", c: "mono" };
+// Code up to this many characters, such as --force, is kept on one line: that fits a narrow
+// phone even in a heading at the largest text size. Longer code may break anywhere.
+const SHORT_CODE = 14;
 
 function create(tag, className, ...children) {
   const element = document.createElement(tag);
@@ -28,6 +31,7 @@ export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
 
   function word({ text, box, style = "", script }) {
     const classes = [...style].map((letter) => STYLE_CLASSES[letter]);
+    if (style.includes("c") && text.length <= SHORT_CODE) classes.push("unbroken");
     const element = create("span", [...classes, script].filter(Boolean).join(" "), text);
     items.push({ element, box, kind: "word" });
     return element;

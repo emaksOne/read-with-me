@@ -15,16 +15,19 @@ export const DEFAULT_TARGET = "uk";
 
 const TARGET_KEY = "read-with-me.translate-target";
 
-/** The language last chosen for "Translate to" (Ukrainian until one is chosen). */
-export function lastTarget() {
+/** The language last chosen, or null until one is. */
+export function rememberedTarget() {
   try {
     const saved = localStorage.getItem(TARGET_KEY);
     if (LANGUAGES.some((l) => l.code === saved)) return saved;
   } catch {
-    // Storage blocked: fall back to the default.
+    // Storage blocked: nothing is remembered.
   }
-  return DEFAULT_TARGET;
+  return null;
 }
+
+/** The language last chosen for "Translate to" (Ukrainian until one is chosen). */
+export const lastTarget = () => rememberedTarget() ?? DEFAULT_TARGET;
 
 export function rememberTarget(code) {
   try {

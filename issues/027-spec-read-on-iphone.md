@@ -64,9 +64,9 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 ### Selecting text
 36. As a reader, I want actions for selected text in a bar at the bottom, so that they don't collide with the iOS menu.
 37. As a reader, I want the bar to follow changes made with the selection handles, so that the final selection is used.
-38. As a reader, I want "Ask" to add a book passage to the active chat and open it, so that I can ask about what I'm reading.
-39. As a reader, I want "Ask" to create a chat when the book has none, so that the first question needs no setup.
-40. As a reader, I want "Translate" to show a translation in my last used language, so that one tap is enough.
+38. As a reader, I want to add a book passage to the current chat, a new one or one I pick from a list, and have it open, so that I can ask about what I'm reading in the right chat.
+39. As a reader, I want only "Add to new chat" offered when the book has no chats, so that the first question needs no setup.
+40. As a reader, I want "Translate" to ask for the language before it sends anything, with the last used one marked, so that I don't wait for a translation I didn't want.
 41. As a reader, I want "Quick question" on text selected in a chat message, so that I can clarify an answer in a thread.
 
 ### Text mode
@@ -84,7 +84,7 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 53. As a reader, I want one continuous scroll, so that reading feels natural.
 54. As a reader, I want a long book to open at my page without waiting for the whole book to be converted.
 55. As a reader, I want a page that fails to convert shown as a picture, so that one bad page doesn't stop me.
-56. As a reader, I want Ask and Translate to work in text mode as on original pages.
+56. As a reader, I want adding to a chat and Translate to work in text mode as on original pages.
 57. As a reader, I want to add a picture to the chat, so that I can ask Claude about a diagram.
 58. As a reader, I want to see highlights I made on the Mac, so that my marks are there in bed too.
 59. As a reader, I want pictures to keep their original colours in dark mode, so that diagrams stay as the author drew them.
