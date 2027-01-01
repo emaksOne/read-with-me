@@ -51,6 +51,35 @@ The reader decided: go, with changes. Details, rules and failures are in the Fin
 - Some failures pass that check, so the **Original** button must stay within reach.
 - The first version leaves out callout colours, coloured text, underlines and links. **Original** shows them.
 
+## Backend (done)
+
+The conversion, its storage and the API are in place: `text_mode/` and `text_mode_api.py`. The frontend is left.
+
+**Is there text mode?** `has_text_layer` and `page_count` of the book say so. A scanned book answers 409.
+
+**`GET /api/books/{id}/text-mode/pages/{page}`** waits until the page is converted, before all other pages. The rest of the book follows in the background, from this page outwards. 404: no such book or page. 503: the page can't be read at all, so show its original.
+
+```
+{page, version, width, height (points), blocks: [
+  {type: "heading", level: 1-3, spans}
+  {type: "paragraph", indented?, small?, spans}
+  {type: "list_item", level: 0.., marker: {text, box} or null for a plain bullet, spans}
+  {type: "code", lines: [[{text, box, spaces?}]]}     an empty line is []
+  {type: "picture", kind, picture, caption?: spans, caption_above?}
+]}
+kind: figure | table | formula | unsure | page (the whole page, when it couldn't be converted)
+span: {text, box, glued?, style?, script?: "sub" | "sup"}  or  {picture, glued?} inside a line
+picture: {id, box, width, height (pixels), text, width_em}   inside a line: height_em, drop_em
+```
+
+- Put a space before every span that isn't `glued`. `style` is any of the letters `b`, `i`, `c` (code). `spaces` come before the word. Flags that are false are left out; text blocks and code may be `boxed` (a panel or a callout).
+- `box` is `[x, y, width, height]` in fractions of the page, like highlights. Words in a picture have no boxes of their own: 035 draws over the picture.
+- `width_em` is the picture's width on paper, measured in body text. `drop_em` is how far an inline picture reaches below the baseline.
+
+**`GET .../pages/{page}/pictures/{picture_id}?v={version}&size=`** `screen` (default, WebP with the announced pixels), `zoom` (sharp WebP for full screen), `chat` (PNG within the screenshot limits, for 034). With `v`, the browser keeps it.
+
+**Checked** on all 1,110 pages of books 2, 6, 7, 9 and 12: no crash, no word lost or repeated, no page shown whole. The blocks equal the prototype's except for spaces beside punctuation in inline formulas on 17 pages, which is the one known failure of 028 fixed here (a few remain, such as before a colon). The other failures listed in 028 remain. `pypdfium2` and `pillow` bundle only permissively licensed libraries.
+
 ## Acceptance criteria
 
 - [ ] Books 2, 6, 7, 9 and 12 are readable in text mode without sideways scrolling of prose
@@ -61,8 +90,8 @@ The reader decided: go, with changes. Details, rules and failures are in the Fin
 - [ ] Changing text size keeps the reader's place and is remembered
 - [ ] Ask and Translate send the right text and page
 - [ ] A failed page shows its picture; a scanned book opens as original pages
-- [ ] The result is reused on the next opening and removed with the book
-- [ ] Conversion rules and the API are tested with generated PDFs, not with my books
+- [x] The result is reused on the next opening and removed with the book
+- [x] Conversion rules and the API are tested with generated PDFs, not with my books
 
 ## Blocked by
 
