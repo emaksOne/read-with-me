@@ -517,11 +517,40 @@
   .picture-view-actions {
     flex: none;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
     gap: 8px;
     padding: 8px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 8px) calc(var(--safe-left) + 12px);
   }
-  .picture-view-actions:empty { padding: 0 0 var(--safe-bottom); }
+  .picture-view-actions .button { min-width: 140px; min-height: 44px; touch-action: manipulation; }
+  .picture-view-actions .error { margin: 0; font-size: 15px; text-align: center; }
+
+  /* Held sideways there is little height: everything beside the picture goes into one bar. */
+  @media (orientation: landscape) {
+    .picture-view {
+      display: grid;
+      grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto auto;
+    }
+    .picture-view-header { display: contents; }
+    .picture-view-header h2 {
+      align-self: center;
+      margin: var(--safe-top) 0 0 calc(var(--safe-left) + 16px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .picture-view-header .icon-button {
+      grid-area: 1 / 3;
+      align-self: center;
+      margin: var(--safe-top) calc(var(--safe-right) + 4px) 0 0;
+    }
+    .picture-view-actions {
+      grid-area: 1 / 2;
+      flex-direction: row;
+      padding: calc(var(--safe-top) + 2px) 8px 2px 16px;
+    }
+    .picture-view-stage { grid-area: 2 / 1 / auto / -1; margin-bottom: var(--safe-bottom); }
+  }
 
   /* What can be done with selected text, and its translation (selection-bar.js). Over the
      library and the chat, in the part of the screen the keyboard leaves visible. */

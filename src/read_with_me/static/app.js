@@ -7,7 +7,7 @@ import { createChatSelection } from "./chat-selection.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import {
-  clearOnReturn, lost, onReturn, unreachable, watchConnection,
+  clearOnReturn, dataArrived, lost, onReturn, unreachable, watchConnection,
 } from "./connection.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
@@ -78,6 +78,8 @@ const viewer = createBookView({
     container: document.getElementById("text-container"),
     sizeButton: document.getElementById("text-size"),
     sizePanel: document.getElementById("text-size-panel"),
+    onAddPicture: (picture, signal) => addPicture(picture, signal),
+    onPictureAdded: () => layout.show("chat"),
   },
   onPageChange: (page) => bookmarks.setPage(page),
 });
@@ -238,6 +240,22 @@ async function addToChat(artifact, activateChat = () => chats.ensureChat()) {
   layout.show("chat");
   const chatId = await activateChat();
   if (chatId !== null) await conversation.addArtifact(chatId, artifact);
+}
+
+/**
+ * Adds a picture from text mode to the active chat (made first if the book has none), as a
+ * screenshot. The chat is settled first, so the picture stays with its book if the reader
+ * opens another one meanwhile. Rejects with an Error fit to show.
+ */
+async function addPicture({ page, chatUrl }, signal) {
+  const chatId = await chats.ensureChat();
+  if (chatId === null) throw new Error("the chat could not be opened.");
+  const response = await fetch(chatUrl, { signal });
+  if (!response.ok) throw new Error(await errorMessage(response));
+  const image = await response.blob();
+  dataArrived();
+  const problem = await conversation.addArtifact(chatId, { image, page }, { signal });
+  if (problem) throw new Error(problem);
 }
 
 // The screenshot button enters screenshot mode, or leaves it if it is on.
