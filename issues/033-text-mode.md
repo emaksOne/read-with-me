@@ -1,12 +1,12 @@
 ---
 title: "Text mode: reflowed pages on the phone"
-labels: [blocked]
+labels: [ready-for-agent]
 status: open
 ---
 
 ## Parent
 
-027-spec-read-on-iphone.md. The rules and library come from 028; update this issue with its findings before starting.
+027-spec-read-on-iphone.md. The rules and library come from 028.
 
 ## Problem
 
@@ -40,16 +40,16 @@ Pictures keep their original colours in dark mode. Scanned books open as origina
 - Book text is untrusted: insert it as text, never as HTML.
 - Load pages near the screen only. Give pictures their dimensions up front, so the text doesn't jump.
 
-## Provisional findings from 028, pending the reader's decision
+## Findings from 028
 
-Not a decision: 028 still needs the reader's judgement on the iPhone. Details, rules and failures are in its Findings section.
+The reader decided: go, with changes. Details, rules and failures are in the Findings section of 028.
 
-- Recommendation: go, with changes. Library: `pypdfium2` (permissive), plus `pillow` for the pictures.
+- Library: `pypdfium2`, plus `pillow` for the pictures. Check the licences bundled with `pypdfium2` before adding it.
 - The 527-page book converts in 13 s on the Mac; the slowest book, 307 pages, takes 37 s.
 - Full-screen zoom is required: labels in wide diagrams are too small at phone width.
 - Check every page for lost or repeated words, and show the page as a picture if the check fails.
 - Some failures pass that check, so the **Original** button must stay within reach.
-- Callout colours, highlights and links are lost in text unless this issue adds them.
+- The first version leaves out callout colours, coloured text, underlines and links. **Original** shows them.
 
 ## Acceptance criteria
 
@@ -66,4 +66,4 @@ Not a decision: 028 still needs the reader's judgement on the iPhone. Details, r
 
 ## Blocked by
 
-028 (a "go" decision), 031, 032
+031, 032 (028 decided "go")
