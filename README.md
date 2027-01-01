@@ -24,6 +24,16 @@ This starts **phone mode**: the app also listens on your home network and prints
 - If macOS asks whether to accept incoming network connections, allow it.
 - To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get a new QR code.
 
+### Text mode
+
+On the phone, a book with a text layer opens as text that wraps to the screen, in one continuous scroll. A line with a page number marks where each PDF page starts.
+
+- **Pictures.** Diagrams, tables, formulas and anything the app isn't sure about are pictures of the original page. Code, tables and wide formulas scroll sideways. Tap a picture to see it full screen: pinch or double-tap to zoom, drag to move, ✕ to close.
+- **Text size.** Tap **Aa**. The phone remembers the size.
+- **Original** shows the PDF page you're on, and **Text** goes back. The phone remembers the choice for each book. Use it when something looks wrong: text mode leaves out colours, underlines and links, and may misread an unusual layout.
+
+The Mac converts the pages by rules, without Claude. It starts with the page you open and keeps the result in `data/text-mode` until you delete the book. Scanned books always show original pages.
+
 ### While you read, the Mac stays awake
 
 Leave the Mac's **lid open and its charger connected**. Closing the lid puts it to sleep. The screen can turn off or lock.

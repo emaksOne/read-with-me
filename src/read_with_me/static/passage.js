@@ -9,6 +9,7 @@
 //   page     "book" only: the page it starts on, if it spans several
 //   range    where it is in the DOM; only the desktop's popups need it
 
+import { selectedText } from "./text-blocks.js";
 import { sentenceAround } from "./translate.js";
 
 /** The element a DOM position is in: the node itself, or a text node's parent. */
@@ -39,6 +40,22 @@ export function createTextLayerSource(container) {
       if (!start || !end || !container.contains(start) || !container.contains(end)) return null;
       const page = Number.parseInt(start.closest(".page")?.dataset.pageNumber ?? "", 10);
       if (!Number.isInteger(page)) return null;
+      return { from: "book", text, context: sentenceAround(range, text), page, range };
+    },
+  };
+}
+
+/** The source for text mode's pages in its container. */
+export function createTextModeSource(container) {
+  return {
+    read() {
+      const selection = document.getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+      const range = selection.getRangeAt(0).cloneRange();
+      if (!container.contains(range.commonAncestorContainer)) return null;
+      const found = selectedText(container, range);
+      if (!found) return null;
+      const { text, page } = found;
       return { from: "book", text, context: sentenceAround(range, text), page, range };
     },
   };

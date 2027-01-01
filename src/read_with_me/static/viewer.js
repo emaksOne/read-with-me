@@ -1,5 +1,6 @@
-// The center PDF viewer: one book at a time, continuous vertical scroll, zoom,
-// go-to-page, find and a selectable text layer, built on pdf.js's PDFViewer component.
+// The book as original pages: continuous vertical scroll, zoom, find and a selectable text
+// layer, built on pdf.js's PDFViewer component. One of the views in book-view.js, which
+// loads this file, and pdf.js with it, only when this view is needed.
 
 // pdf.min.mjs must evaluate first: it defines globalThis.pdfjsLib, which
 // pdf_viewer.mjs reads at load time. Sibling imports evaluate in source order.
@@ -7,9 +8,7 @@ import "./vendor/pdfjs/pdf.min.mjs";
 import {
   EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer, RenderingStates,
 } from "./vendor/pdfjs/pdf_viewer.mjs";
-import {
-  clearOnReturn, dataArrived, lost, onReturn, unpaired, unreachable,
-} from "./connection.js";
+import { dataArrived } from "./connection.js";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { createChoiceMenu } from "./menu.js";
@@ -26,78 +25,9 @@ const PDFJS_BASE = "/vendor/pdfjs/";
 GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}pdf.worker.min.mjs`;
 
 const FIT_WIDTH = "page-width";
-// Wait this long after the last page change before telling the backend.
-const SAVE_DELAY_MS = 800;
 // On a phone, how many pages stay drawn on each side of the visible ones. pdf.js itself
 // keeps 10 pages, too much for Safari at 3x density. It draws one page ahead, so not less.
 const PHONE_DRAWN_MARGIN = 2;
-
-/**
- * Persists the reader's current page, debounced: only the last page within
- * SAVE_DELAY_MS is sent. flush() sends a pending save right away. A save that got no
- * answer stays pending, for the next flush(). saved is the last page the server is known
- * to have, as { bookId, page }, for telling whether another device moved on since;
- * settled() waits for the save on its way.
- */
-function createPageSaver() {
-  let pending = null; // { bookId, page }
-  let timer = null;
-  let saved = null;
-  let sending = Promise.resolve();
-
-  function send(save, { keepalive = false } = {}) {
-    const { bookId, page } = save;
-    sending = fetch(`/api/books/${bookId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ last_page: page }),
-      keepalive,
-    })
-      .then((response) => {
-        if (response.ok) saved = { bookId, page };
-      })
-      .catch(() => {
-        // Losing a reading position is not worth interrupting the reader for.
-        lost();
-        pending ??= save;
-      });
-    return sending;
-  }
-
-  function flush(options) {
-    clearTimeout(timer);
-    timer = null;
-    if (!pending) return Promise.resolve();
-    const save = pending;
-    pending = null;
-    return send(save, options);
-  }
-
-  return {
-    save(bookId, page) {
-      if (pending && pending.bookId !== bookId) flush();
-      pending = { bookId, page };
-      clearTimeout(timer);
-      timer = setTimeout(flush, SAVE_DELAY_MS);
-    },
-    flush,
-    settled: () => sending,
-    get saved() {
-      return saved;
-    },
-    /** Notes the page the server reported. */
-    noteSaved(bookId, page) {
-      saved = { bookId, page };
-    },
-    /** Drops a pending save for this book without sending it. */
-    discard(bookId) {
-      if (pending?.bookId !== bookId) return;
-      clearTimeout(timer);
-      timer = null;
-      pending = null;
-    },
-  };
-}
 
 /** The DOM position under a point: { node, offset } or null. */
 function caretAt(x, y) {
@@ -488,22 +418,17 @@ function createRegionCapture(stage, container, onError) {
 }
 
 /**
- * Wires the viewer to its DOM. onAddSelection(passage, target) runs when the
- * reader adds selected text to a chat, with the value of the one of getAddTargets()'s
- * options ({ label, value, title? }, the default first) that was chosen;
- * onPageChange(page) runs when the current page is known or changes.
- * Returns { passages, open(bookId), close(), pageContext(), goToPage(page), currentPage,
- * captureRegion(), cancelCapture(), capturing }: passages is the source of passages selected
- * on the pages (see passage.js), for the phone's selection bar; pageContext()
- * resolves to { page, text } for the page the reader is on, or null while no book is
- * open; captureRegion() enters screenshot mode and resolves to { image, page }, or
- * null if it is cancelled or no book is open.
+ * Wires the original pages to their DOM: a view as book-view.js describes it, with a few
+ * things only these pages have. onAddSelection(passage, target) runs when the reader adds
+ * selected text to a chat, with the value of the one of getAddTargets()'s options
+ * ({ label, value, title? }, the default first) that was chosen. captureRegion() enters
+ * screenshot mode and resolves to { image, page }, or null if it is cancelled or no book is
+ * open. A place may have a scale as well as a page.
  */
-export function createViewer(elements) {
+export function createOriginalView(elements) {
   const {
-    container, toolbar, title, emptyNote, errorBox,
-    pageInput, pageCount, zoomIn, zoomOut, fitWidth, zoomLevel,
-    getAddTargets, onAddSelection, onPageChange,
+    container, zoomIn, zoomOut, fitWidth, zoomLevel,
+    getAddTargets, onAddSelection, onPageChange, onError: showError,
   } = elements;
 
   const eventBus = new EventBus();
@@ -517,7 +442,6 @@ export function createViewer(elements) {
   });
   linkService.setViewer(pdfViewer);
 
-  const saver = createPageSaver();
   const stage = container.parentElement;
   const findBar = createFindBar(stage, eventBus);
   if (isPhone) {
@@ -526,7 +450,7 @@ export function createViewer(elements) {
   } else {
     fixGapSelection(container); // it is about dragging with a mouse
   }
-  const highlights = createHighlights({ container, onError: (message) => showError(message) });
+  const highlights = createHighlights({ container, onError: showError });
   const passages = createTextLayerSource(container);
   // A phone has the bar in selection-bar.js instead, where the system's menu isn't in the way.
   const translation = isPhone ? null : createTranslation({ container });
@@ -548,9 +472,7 @@ export function createViewer(elements) {
     translation?.hide();
   }
 
-  const regionCapture = createRegionCapture(stage, container, (message) =>
-    showError(message),
-  );
+  const regionCapture = createRegionCapture(stage, container, showError);
   let openBookId = null;
   let loadingTask = null;
   // The page to reopen at, until pdf.js has laid the pages out.
@@ -559,16 +481,10 @@ export function createViewer(elements) {
   let readerOwnsPage = false;
   // The zoom to open at, when not the full width.
   let scaleToRestore = FIT_WIDTH;
-  // What the Mac's return has to repair: a book that didn't open, or one whose file
-  // stopped arriving or whose pages could not be drawn.
-  let failedBookId = null;
+  // What the Mac's return has to repair: a book whose file stopped arriving or whose pages
+  // could not be drawn.
   let fileComplete = false;
   let drawingFailed = false;
-
-  function showError(message) {
-    errorBox.textContent = message ?? "";
-    errorBox.hidden = !message;
-  }
 
   /**
    * Frees the canvases of pages far from the visible ones; scrolling back redraws them.
@@ -586,22 +502,15 @@ export function createViewer(elements) {
     }
   }
 
-  function showPage(page) {
-    pageInput.value = String(page);
-  }
-
   eventBus.on("pagesinit", () => {
     pdfViewer.currentScaleValue = scaleToRestore;
     pdfViewer.currentPageNumber = pageToRestore;
-    showPage(pdfViewer.currentPageNumber);
     readerOwnsPage = true;
-    onPageChange(pdfViewer.currentPageNumber);
+    onPageChange(pdfViewer.currentPageNumber, { moved: false });
   });
 
   eventBus.on("pagechanging", ({ pageNumber }) => {
-    showPage(pageNumber);
-    if (readerOwnsPage) onPageChange(pageNumber);
-    if (readerOwnsPage && openBookId !== null) saver.save(openBookId, pageNumber);
+    if (readerOwnsPage) onPageChange(pageNumber, { moved: true });
   });
 
   eventBus.on("pagerendered", ({ error }) => {
@@ -633,22 +542,6 @@ export function createViewer(elements) {
     pdfViewer.currentScaleValue = FIT_WIDTH;
   });
 
-  function goToTypedPage() {
-    const page = Number.parseInt(pageInput.value, 10);
-    if (Number.isInteger(page) && page >= 1 && page <= pdfViewer.pagesCount) {
-      pdfViewer.currentPageNumber = page;
-    }
-    showPage(pdfViewer.currentPageNumber); // undo anything that isn't a page
-  }
-  pageInput.addEventListener("change", goToTypedPage);
-  pageInput.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    goToTypedPage();
-    if (isPhone) pageInput.blur(); // puts the keyboard away
-  });
-  // No mouse to clear the field with.
-  if (isPhone) pageInput.addEventListener("focus", () => pageInput.select());
-
   // Cmd+F on macOS, Ctrl+F elsewhere, opens the find bar instead of the browser's while
   // a book is open (or loading) and the reader is in the viewer or nowhere in
   // particular; Escape there closes it. event.code, as in layout.js, keeps the key
@@ -669,55 +562,9 @@ export function createViewer(elements) {
     }
   });
 
-  // Closing the tab or the app must not lose the last page.
-  window.addEventListener("pagehide", () => saver.flush({ keepalive: true }));
-
-  // A phone's tab stays open for days and is rarely closed: leaving it saves the page, and
-  // coming back follows the Mac if the book was read there meanwhile.
-  if (isPhone) {
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) saver.flush({ keepalive: true });
-      else followOtherDevice();
-    });
-  }
-
-  async function followOtherDevice() {
-    const bookId = openBookId;
-    const current = generation;
-    if (bookId === null || !readerOwnsPage) return;
-    await saver.settled();
-    const book = await fetchBook(bookId).catch(() => null);
-    if (!book || current !== generation) return;
-    const page = pdfViewer.currentPageNumber;
-    const movedElsewhere = saver.saved?.bookId === bookId && saver.saved.page !== book.last_page;
-    saver.noteSaved(bookId, book.last_page);
-    if (book.last_page === page) return;
-    if (movedElsewhere) goToPage(book.last_page);
-    else saver.save(bookId, page); // the save on leaving did not get through
-  }
-
-  async function fetchBook(bookId) {
-    const response = await fetch(`/api/books/${bookId}`);
-    if (!response.ok) {
-      throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
-    }
-    return response.json();
-  }
-
-  /** Why the book did not open. pdf.js reports a request without an answer as unknown. */
-  function openingError(error) {
-    if (error.status === 403) return unpaired();
-    const noAnswer = error instanceof TypeError || error.name === "UnknownErrorException";
-    return noAnswer
-      ? `This book could not be opened: ${unreachable()}`
-      : "This book could not be opened. The file may be missing or damaged.";
-  }
-
-  // Each open() bumps this; an open that finds it changed was superseded by a newer click.
-  let generation = 0;
-
-  // Drops the open document, even if it is still loading.
-  function unload() {
+  /** Drops the open document, even if it is still loading. */
+  function close() {
+    openBookId = null;
     readerOwnsPage = false;
     hideSelectionPopups();
     highlights.clear();
@@ -729,98 +576,33 @@ export function createViewer(elements) {
     linkService.setDocument(null);
   }
 
-  /** Clears the viewer back to its empty state, e.g. after the open book was deleted. */
-  function close() {
-    generation++; // any open() still in flight is superseded
-    if (openBookId !== null) saver.discard(openBookId); // the book is gone; nothing to save
-    openBookId = null;
-    failedBookId = null;
-    unload();
-    showError(null);
-    toolbar.hidden = true;
-    container.hidden = true;
-    emptyNote.hidden = false;
-    title.textContent = "";
-    title.title = "";
-  }
-
-  /** Opens the book where the reader left it, or at the given place ({ page, scale }). */
-  async function open(bookId, place = null) {
-    if (bookId === openBookId) return;
-    const current = ++generation;
-    openBookId = bookId;
-    failedBookId = null;
+  async function open(book, place) {
+    close();
+    openBookId = book.id;
     fileComplete = false;
     drawingFailed = false;
-    // Only one book at a time.
-    unload();
+    // Assigned synchronously, so that close() always finds this task and destroys it.
+    const task = getDocument({
+      url: `/api/books/${book.id}/file`,
+      cMapUrl: `${PDFJS_BASE}cmaps/`,
+      standardFontDataUrl: `${PDFJS_BASE}standard_fonts/`,
+      wasmUrl: `${PDFJS_BASE}wasm/`,
+      iccUrl: `${PDFJS_BASE}iccs/`,
+    });
+    loadingTask = task;
+    task.onProgress = dataArrived;
+    const pdfDocument = await task.promise;
+    if (loadingTask !== task) return; // closed meanwhile
 
-    showError(null);
-    emptyNote.hidden = true;
-    toolbar.hidden = false;
-    container.hidden = false;
-    title.textContent = "";
-    pageCount.textContent = "";
-    pageInput.value = "";
-
-    try {
-      // Send the previous book's pending page first, so reopening it is exact.
-      await saver.flush();
-      const book = await fetchBook(bookId);
-      if (current !== generation) return;
-      saver.noteSaved(bookId, book.last_page);
-      title.textContent = book.title;
-      title.title = book.title;
-
-      // Assigned synchronously after the generation check, so a newer open() always
-      // finds this task in loadingTask and destroys it.
-      loadingTask = getDocument({
-        url: `/api/books/${bookId}/file`,
-        cMapUrl: `${PDFJS_BASE}cmaps/`,
-        standardFontDataUrl: `${PDFJS_BASE}standard_fonts/`,
-        wasmUrl: `${PDFJS_BASE}wasm/`,
-        iccUrl: `${PDFJS_BASE}iccs/`,
-      });
-      loadingTask.onProgress = dataArrived;
-      const pdfDocument = await loadingTask.promise;
-      if (current !== generation) return;
-
-      pageInput.max = String(pdfDocument.numPages);
-      pageCount.textContent = `/ ${pdfDocument.numPages}`;
-      pageToRestore = Math.min(Math.max(place?.page ?? book.last_page, 1), pdfDocument.numPages);
-      scaleToRestore = place?.scale ?? FIT_WIDTH;
-      pdfDocument.getDownloadInfo().then(() => {
-        if (current === generation) fileComplete = true;
-      });
-      pdfViewer.setDocument(pdfDocument);
-      linkService.setDocument(pdfDocument);
-      highlights.load(bookId);
-    } catch (error) {
-      if (current !== generation) return;
-      console.error(error);
-      openBookId = null; // clicking the book again retries
-      failedBookId = bookId;
-      container.hidden = true;
-      showError(openingError(error));
-      lost();
-    }
+    pageToRestore = Math.min(Math.max(place.page, 1), pdfDocument.numPages);
+    scaleToRestore = place.scale ?? FIT_WIDTH;
+    pdfDocument.getDownloadInfo().then(() => {
+      if (loadingTask === task) fileComplete = true;
+    });
+    pdfViewer.setDocument(pdfDocument);
+    linkService.setDocument(pdfDocument);
+    highlights.load(book.id);
   }
-
-  clearOnReturn(errorBox);
-  onReturn(() => {
-    if (failedBookId !== null) {
-      open(failedBookId);
-    } else if (openBookId !== null && (!fileComplete || drawingFailed)) {
-      const bookId = openBookId;
-      const place = readerOwnsPage
-        ? { page: pdfViewer.currentPageNumber, scale: pdfViewer.currentScaleValue }
-        : null;
-      openBookId = null;
-      open(bookId, place);
-    } else {
-      followOtherDevice(); // also saves the page, if that failed
-    }
-  });
 
   async function pageContext() {
     const pdfDocument = pdfViewer.pdfDocument;
@@ -868,6 +650,7 @@ export function createViewer(elements) {
   }
 
   return {
+    element: container,
     passages,
     open,
     close,
@@ -877,6 +660,17 @@ export function createViewer(elements) {
     /** The page the reader is on, or null while no book is laid out. */
     get currentPage() {
       return readerOwnsPage ? pdfViewer.currentPageNumber : null;
+    },
+    get pageCount() {
+      return pdfViewer.pdfDocument?.numPages ?? 0;
+    },
+    get place() {
+      return readerOwnsPage
+        ? { page: pdfViewer.currentPageNumber, scale: pdfViewer.currentScaleValue }
+        : null;
+    },
+    get damaged() {
+      return openBookId !== null && (!fileComplete || drawingFailed);
     },
     captureRegion,
     cancelCapture: () => regionCapture.cancel(),

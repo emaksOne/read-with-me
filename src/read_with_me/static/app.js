@@ -1,6 +1,7 @@
 // Read With Me frontend entry point. Plain ES modules, no build step.
 
 import { errorMessage } from "./api.js";
+import { createBookView } from "./book-view.js";
 import { createBookmarks } from "./bookmarks.js";
 import { createChatSelection } from "./chat-selection.js";
 import { createChats } from "./chats.js";
@@ -16,7 +17,6 @@ import { createSelectionBar } from "./selection-bar.js";
 import { createTheme } from "./theme.js";
 import { createThreads } from "./threads.js";
 import { createTranslation } from "./translate.js";
-import { createViewer } from "./viewer.js";
 
 const library = document.getElementById("library");
 const addButton = document.getElementById("add-book");
@@ -57,20 +57,28 @@ const bookmarks = createBookmarks({
   onGoToPage: goToPage, // runs on a click, after viewer exists
 });
 
-const viewer = createViewer({
-  container: document.getElementById("viewer-container"),
+const viewer = createBookView({
   toolbar: document.getElementById("viewer-toolbar"),
   title: document.getElementById("viewer-title"),
   emptyNote: document.getElementById("viewer-empty"),
   errorBox: document.getElementById("viewer-error"),
   pageInput: document.getElementById("page-input"),
   pageCount: document.getElementById("page-count"),
-  zoomIn: document.getElementById("zoom-in"),
-  zoomOut: document.getElementById("zoom-out"),
-  fitWidth: document.getElementById("fit-width"),
-  zoomLevel: document.getElementById("zoom-level"),
-  getAddTargets: () => addTargets(), // runs on a selection, after chats exists
-  onAddSelection: (passage, activateChat) => askAbout(passage, activateChat),
+  viewSwitch: document.getElementById("view-switch"),
+  original: {
+    container: document.getElementById("viewer-container"),
+    zoomIn: document.getElementById("zoom-in"),
+    zoomOut: document.getElementById("zoom-out"),
+    fitWidth: document.getElementById("fit-width"),
+    zoomLevel: document.getElementById("zoom-level"),
+    getAddTargets: () => addTargets(), // runs on a selection, after chats exists
+    onAddSelection: (passage, activateChat) => askAbout(passage, activateChat),
+  },
+  text: {
+    container: document.getElementById("text-container"),
+    sizeButton: document.getElementById("text-size"),
+    sizePanel: document.getElementById("text-size-panel"),
+  },
   onPageChange: (page) => bookmarks.setPage(page),
 });
 createTheme({

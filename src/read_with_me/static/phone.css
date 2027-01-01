@@ -80,7 +80,7 @@
   #toggle-theme { margin-left: auto; }
   .viewer-toolbar { min-width: 0; }
   .viewer-controls { flex: 1; justify-content: space-between; gap: 4px; }
-  .page-nav { margin-left: 4px; }
+  .page-nav { margin: 0 auto 0 4px; }
   .page-input { width: 4em; min-height: 36px; text-align: center; appearance: textfield; }
   .page-input::-webkit-inner-spin-button { appearance: none; margin: 0; }
   .page-count { font-size: 15px; }
@@ -302,6 +302,207 @@
     .composer-input { max-height: 72px; }
   }
 
+  /* Text mode (text-mode.js). The bar's two controls for it: */
+
+  .text-size-button { font-size: 19px; font-weight: 500; }
+  .text-size-button[aria-expanded="true"] { background: var(--border); color: var(--fg); }
+  .view-switch {
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .view-switch:active { background: var(--border); }
+  /* A narrow phone: what can be tapped comes first. */
+  @media (max-width: 429px) { .page-count { display: none; } }
+  .text-size-panel {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: 0 2px 12px rgb(0 0 0 / 0.3);
+    touch-action: manipulation;
+  }
+  .text-size-panel .button { min-width: 64px; min-height: 44px; }
+  .text-size-small { font-size: 15px; }
+  .text-size-large { font-size: 23px; }
+  .text-size-value { min-width: 2.5em; text-align: center; font-variant-numeric: tabular-nums; }
+
+  /* The pages. Sizes are in em, so that everything follows the text size. page-window.js
+     measures a page's element and keeps the place itself. */
+  .text-container {
+    --text: #1d1d1f;
+    position: absolute;
+    inset: 0;
+    overflow: hidden auto;
+    overscroll-behavior: none;
+    overflow-anchor: none;
+    padding-bottom: calc(var(--safe-bottom) + 64px);
+    background: var(--bg);
+    color: var(--text);
+    font-size: var(--text-size);
+    line-height: 1.55;
+    -webkit-touch-callout: default;
+  }
+  &[data-theme="dark"] .text-container { --text: #e4e4e7; }
+  .text-page {
+    display: flow-root; /* margins stay inside, so that heights add up */
+    box-sizing: border-box;
+    max-width: 44em;
+    margin: 0 auto;
+    padding: 0 18px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .page-marker {
+    margin: 14px 0 12px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .page-note {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    margin: 24px 0;
+    color: var(--fg-muted);
+    font-size: 16px;
+    text-align: center;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* A page that is there at once shows no sign of loading. */
+  .page-note.loading { animation: appear 200ms 400ms backwards; }
+
+  .text-page > :is(p, .list-item) { margin: 0 0 0.85em; }
+  .text-page > :is(h2, h3, h4) { margin: 1.3em 0 0.5em; line-height: 1.25; text-wrap: pretty; }
+  .text-page > .page-marker + :is(h2, h3, h4) { margin-top: 0.4em; }
+  .text-page > h2 { font-size: 1.5em; }
+  .text-page > h3 { font-size: 1.25em; }
+  .text-page > h4 { font-size: 1.06em; }
+  .text-page > .list-item {
+    display: flex;
+    gap: 0.55em;
+    margin-left: calc(var(--level) * 1.1em + 0.2em);
+    margin-bottom: 0.45em;
+  }
+  .list-item > .marker { flex: none; min-width: 0.8em; overflow-wrap: normal; }
+  .list-item.bulleted::before {
+    content: "";
+    flex: none;
+    width: 0.34em;
+    height: 0.34em;
+    margin: 0.6em 0.12em 0;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .list-text { min-width: 0; }
+  .text-page > .indented { margin-left: 1.2em; }
+  .text-page > .small { font-size: 0.85em; }
+  .text-page > .boxed:not(pre) { border-left: 3px solid #9ab; padding-left: 12px; }
+  .text-block .bold { font-weight: 700; }
+  .text-block .italic { font-style: italic; }
+  .text-block .mono {
+    padding: 0.05em 0.2em;
+    border-radius: 4px;
+    background: #8882;
+    font: 0.86em ui-monospace, Menlo, monospace;
+  }
+  .text-block .mono.bold { font-weight: 700; }
+  .text-block .mono.italic { font-style: italic; }
+  .text-block :is(.sub, .sup) { font-size: 0.7em; line-height: 0; }
+  .text-block .sub { vertical-align: sub; }
+  .text-block .sup { vertical-align: super; }
+
+  .text-page > pre {
+    margin: 1em 0;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-pane);
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    overflow-wrap: normal;
+    white-space: pre;
+    font: 0.78em/1.5 ui-monospace, Menlo, monospace;
+  }
+
+  /* Pictures keep their colours: they are on white in the dark too. */
+  .text-picture { margin: 1.2em 0; }
+  .picture-scroller { overflow: auto hidden; overscroll-behavior-x: contain; border-radius: 6px; background: #fff; }
+  .text-page img { background: #fff; cursor: zoom-in; -webkit-user-select: none; user-select: none; }
+  .picture-scroller > img { display: block; height: auto; margin: 0 auto; }
+  /* Fitted to the width, unless that would blow a small drawing up. */
+  .text-picture.figure img { width: min(100%, var(--width) * 0.9); }
+  .text-picture.page img { width: 100%; }
+  /* At a readable size, scrolling sideways; fitted if it is only a little too wide. */
+  .text-picture:is(.formula, .table, .unsure) img {
+    --full: calc(var(--width) * 0.72);
+    width: var(--full);
+    max-width: calc(100% + max(0px, (var(--full) - 116%) * 9999));
+  }
+  .text-picture.formula img { --full: calc(var(--width) * 0.8); }
+  .inline-picture { width: auto; max-width: 100%; }
+  .text-page figcaption { margin-top: 0.4em; color: var(--fg-muted); font-size: 0.82em; text-align: center; }
+  .text-page figcaption:first-child { margin: 0 0 0.4em; }
+
+  /* A picture on the whole screen (picture-view.js). */
+  .picture-view {
+    position: fixed;
+    inset: var(--message-bar) 0 0;
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-pane);
+  }
+  .picture-view-header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: calc(var(--bar-height) + var(--safe-top));
+    padding: var(--safe-top) calc(var(--safe-right) + 4px) 0 calc(var(--safe-left) + 16px);
+  }
+  .picture-view-header h2 { margin: 0; color: var(--fg-muted); font-size: 15px; font-weight: 500; }
+  .picture-view-header .icon-button { color: var(--fg); font-size: 20px; }
+  .picture-view-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin: 0 var(--safe-right) 0 var(--safe-left);
+    overflow: hidden;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .picture-view-stage img { position: absolute; max-width: none; background: #fff; pointer-events: none; }
+  .picture-view-actions {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 8px) calc(var(--safe-left) + 12px);
+  }
+  .picture-view-actions:empty { padding: 0 0 var(--safe-bottom); }
+
   /* What can be done with selected text, and its translation (selection-bar.js). Over the
      library and the chat, in the part of the screen the keyboard leaves visible. */
 
@@ -407,3 +608,5 @@
   .dialog { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
   .image-dialog-image { max-height: calc(100dvh - 160px); }
 }
+
+@keyframes appear { from { opacity: 0; } }

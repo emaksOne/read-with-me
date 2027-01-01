@@ -53,7 +53,7 @@ The reader decided: go, with changes. Details, rules and failures are in the Fin
 
 ## Backend (done)
 
-The conversion, its storage and the API are in place: `text_mode/` and `text_mode_api.py`. The frontend is left.
+The conversion, its storage and the API are in place: `text_mode/` and `text_mode_api.py`.
 
 **Is there text mode?** `has_text_layer` and `page_count` of the book say so. A scanned book answers 409.
 
@@ -80,19 +80,39 @@ picture: {id, box, width, height (pixels), text, width_em}   inside a line: heig
 
 **Checked** on all 1,110 pages of books 2, 6, 7, 9 and 12: no crash, no word lost or repeated, no page shown whole. The blocks equal the prototype's except for spaces beside punctuation in inline formulas on 17 pages, which is the one known failure of 028 fixed here (a few remain, such as before a colon). The other failures listed in 028 remain. `pypdfium2` and `pillow` bundle only permissively licensed libraries.
 
+## Frontend (done)
+
+- `book-view.js`: the open book. It keeps the page, the bar and the switch, and asks the view showing now. Its header says what a view is; `viewer.js` (original pages, loads pdf.js) and `text-mode.js` are the two.
+- `text-mode.js` loads pages and says what went wrong with them; `page-window.js` keeps only the pages near the screen and holds the reader's place; `text-blocks.js` turns a page's JSON into elements and a selection into clean text; `picture-view.js` is the full-screen picture.
+- **For 034**: `picture-view.js` has `actions`, an empty element under the picture that takes no room until it has a button, and `picture`, what is open: `{bookId, page, id, box, label, text, chatUrl, …}`. `chatUrl` is the PNG for the screenshot endpoint. `createTextView()` in `text-mode.js` creates the view: add the button there, with a callback passed in the `text` options in `app.js`.
+- **For 035**: pass `onPageShown` in the same `text` options. It gets each page as it is built, `{page, element, items}`, before it is measured. The text view's `pages` are the ones there now. `items` are all words and pictures in reading order, `{element, box, kind: "word" | "picture"}`. Pages come and go while scrolling, so draw in `onPageShown`, and don't change a page's height afterwards.
+- Selected text leaves out page markers, drawn bullets and the words in large pictures. Code keeps its lines and indentation.
+
 ## Acceptance criteria
 
-- [ ] Books 2, 6, 7, 9 and 12 are readable in text mode without sideways scrolling of prose
-- [ ] The 028 pages look as agreed there
-- [ ] Code keeps its line breaks and indentation
+- [x] Books 2, 6, 7, 9 and 12 are readable in text mode without sideways scrolling of prose
+- [x] The 028 pages look as agreed there
+- [x] Code keeps its line breaks and indentation
 - [ ] Any picture opens full screen, zooms sharply and closes to the same place
-- [ ] Switching views, and moving between phone and Mac, keeps the page
-- [ ] Changing text size keeps the reader's place and is remembered
-- [ ] Ask and Translate send the right text and page
-- [ ] A failed page shows its picture; a scanned book opens as original pages
+- [x] Switching views, and moving between phone and Mac, keeps the page
+- [x] Changing text size keeps the reader's place and is remembered
+- [x] Ask and Translate send the right text and page
+- [x] A failed page shows its picture; a scanned book opens as original pages
 - [x] The result is reused on the next opening and removed with the book
 - [x] Conversion rules and the API are tested with generated PDFs, not with my books
 
 ## Blocked by
 
 031, 032 (028 decided "go")
+
+## To check on the iPhone
+
+Ticked items were checked in headless Chrome and in WebKit (Playwright) emulating the phone (440×956 and 956×440, 3x), not in iOS Safari. Momentum scrolling was simulated, and the pinch was tried in Chrome only. Start with `uv run read-with-me --phone` and open the app on the phone.
+
+1. **Scrolling.** In book 9, go to page 300. Fling up hard several times, then down. The momentum never stops early, and the text never jumps while it moves or just after it stops. A page may say "Loading…" for a moment. Fling up to page 1: the text starts right under the bar.
+2. **Full-screen picture.** Tap the diagram on page 6 of book 2. Pinch in and out, drag, double-tap. The small labels turn sharp, and only the picture zooms. Turn the phone while it is open, turn it back, close it: the same line is at the top. Try the formula on page 19 and the table on page 120 of book 7 too.
+3. **Sideways scrolling.** Scroll the code on page 122 of book 9 and the table on page 120 of book 7 sideways. The page doesn't move with them, and a swipe there doesn't go back in Safari.
+4. **Place.** In the middle of a page, note the top line. Change the text size a few times and back, turn the phone and back, open and close the chat with the keyboard, reload. The line stays at the top.
+5. **Selection.** Long press a word and drag the handle past a page marker into the next page, then tap Ask. The chip has clean text, without "Page N", and the page it starts on. Do the same with lines of code.
+6. **Memory.** In book 9, scroll 100 pages in a row, open five pictures, then switch to Original and back. The tab must not reload.
+7. **Bar and edges.** In portrait and both landscape directions, nothing in the bar is cut off and the text is clear of the notch. The last lines of the book clear the home bar.
