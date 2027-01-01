@@ -155,35 +155,19 @@ function describeError({ detail, noAnswer }) {
 }
 
 /**
- * Creates the result pop-up in the viewer's container.
- * Returns { translate({ bookId, text, context, target, rect }), hide() }.
+ * Gets translations, from the cache or the server, without saying where they appear:
+ * show(elements, request) runs with what to display at each step (progress, the result, or
+ * an error with Retry). Returns { translate(request), cancel() }; a request is
+ * { bookId, text, context, target }, and only the latest one is shown.
  */
-export function createTranslation({ container }) {
-  const popup = document.createElement("div");
-  popup.className = "translate-popup";
-  popup.hidden = true;
-  popup.setAttribute("role", "dialog");
-  popup.setAttribute("aria-label", "Translation");
-  // After the viewer div: pdf.js needs that to stay the container's first child.
-  container.append(popup);
+export function createTranslator({ show }) {
   let latest = 0; // a response for an earlier request is dropped
-
-  function hide() {
-    popup.hidden = true;
-    latest += 1;
-  }
 
   function line(className, text) {
     const element = document.createElement("div");
     element.className = className;
     element.textContent = text;
     return element;
-  }
-
-  function show(children, rect) {
-    popup.replaceChildren(...children);
-    popup.hidden = false;
-    placePopup(container, popup, rect);
   }
 
   function showResult(request, result) {
@@ -198,7 +182,7 @@ export function createTranslation({ container }) {
         line("translate-text", result.in_context),
       );
     }
-    show(children, request.rect);
+    show(children, request);
   }
 
   async function translate(request) {
@@ -208,7 +192,7 @@ export function createTranslation({ container }) {
       showResult(request, stored);
       return;
     }
-    show([line("translate-status", "Translating…")], request.rect);
+    show([line("translate-status", "Translating…")], request);
     try {
       const response = await fetch("/api/translate", {
         method: "POST",
@@ -241,11 +225,41 @@ export function createTranslation({ container }) {
       retry.className = "button";
       retry.textContent = "Retry";
       retry.addEventListener("click", () => translate(request));
-      show(
-        [line("translate-error", describeError(error)), retry],
-        request.rect,
-      );
+      show([line("translate-error", describeError(error)), retry], request);
     }
+  }
+
+  return {
+    translate,
+    cancel() {
+      latest += 1;
+    },
+  };
+}
+
+/**
+ * Creates the result pop-up in the viewer's container.
+ * Returns { translate({ bookId, text, context, target, rect }), hide() }.
+ */
+export function createTranslation({ container }) {
+  const popup = document.createElement("div");
+  popup.className = "translate-popup";
+  popup.hidden = true;
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-label", "Translation");
+  // After the viewer div: pdf.js needs that to stay the container's first child.
+  container.append(popup);
+  const translator = createTranslator({
+    show(children, { rect }) {
+      popup.replaceChildren(...children);
+      popup.hidden = false;
+      placePopup(container, popup, rect);
+    },
+  });
+
+  function hide() {
+    popup.hidden = true;
+    translator.cancel();
   }
 
   // Captured and marked handled while shown, so Esc closes only this, not a thread popup under it.
@@ -263,5 +277,5 @@ export function createTranslation({ container }) {
     if (!popup.hidden && !popup.contains(event.target)) hide();
   });
 
-  return { translate, hide };
+  return { translate: translator.translate, hide };
 }

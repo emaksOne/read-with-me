@@ -138,6 +138,12 @@ async function* readEvents(response) {
   }
 }
 
+/** Whether any of the element's text is selected. */
+function isSelected(element) {
+  const selection = document.getSelection();
+  return !selection.isCollapsed && selection.containsNode(element, true);
+}
+
 const imageUrl = (artifact) => `/api/artifacts/${artifact.id}/image`;
 const isScreenshot = (artifact) => artifact.kind === "screenshot";
 const isChatText = (artifact) => artifact.kind === "chat_text";
@@ -539,6 +545,12 @@ export function createConversation(elements) {
     // The reply is re-rendered whole as text arrives, at most once per frame.
     let pendingFrame = 0;
     const renderReply = () => {
+      // Re-rendering would clear a selection in the reply. On a phone selecting takes a
+      // while, so the text arriving meanwhile waits until it is over.
+      if (isPhone && isSelected(replyBody)) {
+        pendingFrame = requestAnimationFrame(renderReply);
+        return;
+      }
       pendingFrame = 0;
       // Generation never moves the view: the reader's position is put back after the re-render.
       const kept = scroller.scrollTop;

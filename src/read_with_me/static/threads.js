@@ -6,6 +6,7 @@
 import { errorMessage } from "./api.js";
 import { confirmWith } from "./confirm.js";
 import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
+import { clearSelection, isPhone } from "./phone.js";
 
 const MAIN = "main";
 
@@ -84,6 +85,8 @@ export function createThreads(elements) {
   }
 
   function showPopup(title) {
+    // On a phone the thread covers the chat, and with it any text selected there.
+    if (isPhone && popup.hidden) clearSelection();
     popupTitle.textContent = title;
     popupTitle.title = title;
     popup.hidden = false;
