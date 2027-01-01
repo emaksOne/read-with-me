@@ -7,10 +7,12 @@ import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
+import { createMessageSource } from "./passage.js";
 import { createPhoneLayout, isPhone } from "./phone.js";
+import { createSelectionBar } from "./selection-bar.js";
 import { createTheme } from "./theme.js";
 import { createThreads } from "./threads.js";
-import { createTranslation, sentenceAround } from "./translate.js";
+import { createTranslation } from "./translate.js";
 import { createViewer } from "./viewer.js";
 
 const library = document.getElementById("library");
@@ -65,7 +67,7 @@ const viewer = createViewer({
   fitWidth: document.getElementById("fit-width"),
   zoomLevel: document.getElementById("zoom-level"),
   getAddTargets: () => addTargets(), // runs on a selection, after chats exists
-  onAddSelection: (passage, activateChat) => addToChat(passage, activateChat),
+  onAddSelection: (passage, activateChat) => askAbout(passage, activateChat),
   onPageChange: (page) => bookmarks.setPage(page),
 });
 createTheme({
@@ -116,24 +118,50 @@ const threads = createThreads({
   deleteDialog: document.getElementById("thread-delete-dialog"),
   deleteDialogThread: document.getElementById("thread-delete-dialog-thread"),
 });
-const chatPane = document.getElementById("chat");
-const chatTranslation = createTranslation({ container: chatPane });
-createChatSelection({
-  container: chatPane,
+
+// What the reader can do with selected text. How it is offered is up to the popups next to
+// the selection on the desktop, and to the bar at the bottom of the screen on a phone.
+
+/** Adds a passage from the book to a chat, as addToChat() does, and opens it. */
+const askAbout = ({ text, page }, activateChat) => addToChat({ text, page }, activateChat);
+
+/** Adds a passage from a message to the input of the conversation it is from. */
+function addToConversation({ text, from }) {
+  const target = from === "thread" ? threadConversation : conversation;
+  if (target.chatId !== null) target.addArtifact(target.chatId, { kind: "chat_text", text });
+}
+
+/** Starts a thread about a passage from a message. */
+const askQuickQuestion = ({ text }) => threads.openDraft(text);
+
+const messageLists = {
   mainList: document.getElementById("chat-messages"),
   threadList: document.getElementById("thread-messages"),
-  onAdd: (text, source) => {
-    const target = source === "thread" ? threadConversation : conversation;
-    if (target.chatId !== null) target.addArtifact(target.chatId, { kind: "chat_text", text });
-  },
-  onQuickQuestion: (text) => threads.openDraft(text),
-  onTranslate: ({ text, range, rect, target }) => {
-    if (openBookId === null) return;
-    chatTranslation.translate({
-      bookId: openBookId, text, rect, target, context: sentenceAround(range, text),
-    });
-  },
-});
+};
+const messagePassages = createMessageSource(messageLists);
+if (isPhone) {
+  createSelectionBar({
+    sources: [viewer.passages, messagePassages],
+    onAsk: (passage) => askAbout(passage),
+    onAddToChat: addToConversation,
+    onQuickQuestion: askQuickQuestion,
+    getBookId: () => openBookId,
+  });
+} else {
+  const chatPane = document.getElementById("chat");
+  const chatTranslation = createTranslation({ container: chatPane });
+  createChatSelection({
+    container: chatPane,
+    ...messageLists,
+    source: messagePassages,
+    onAdd: addToConversation,
+    onQuickQuestion: askQuickQuestion,
+    onTranslate: ({ text, context }, { rect, target }) => {
+      if (openBookId === null) return;
+      chatTranslation.translate({ bookId: openBookId, text, context, rect, target });
+    },
+  });
+}
 const chats = createChats({
   bar: document.getElementById("chat-tab-bar"),
   tabList: document.getElementById("chat-tabs"),

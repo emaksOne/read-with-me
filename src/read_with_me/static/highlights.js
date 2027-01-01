@@ -4,6 +4,7 @@
 // never touch the text, so selection, find and "Add to" work through them.
 
 import { isMac } from "./layout.js";
+import { isPhone } from "./phone.js";
 
 export const PRESET_COLORS = [
   { name: "Yellow", value: "#ffe94d" },
@@ -443,7 +444,9 @@ export function createHighlights({ container, onError }) {
   }
 
   // A plain click on a highlight (not the end of a drag-select, not a link) opens its popup.
+  // Not on a phone, where the tap that clears a selection would open it too.
   container.addEventListener("click", (event) => {
+    if (isPhone) return;
     if (event.button !== 0 || popup.contains(event.target)) return;
     if (event.target.closest?.("a, button, input")) return;
     if (!document.getSelection()?.isCollapsed) return;

@@ -32,6 +32,12 @@ function trackVisibleArea() {
   update();
 }
 
+/** Deselects any selected text. */
+export function clearSelection() {
+  const selection = document.getSelection();
+  if (selection && !selection.isCollapsed) selection.removeAllRanges();
+}
+
 /** Pinching zooms the book (see pinch.js), never the interface. */
 function preventInterfaceZoom() {
   // Safari's own gesture events; touch-action in phone.css covers the rest.
@@ -68,6 +74,7 @@ export function createPhoneLayout({ shell, library, chat }) {
     if (shown && shown !== name && panes[shown].pane.contains(document.activeElement)) {
       document.activeElement.blur();
     }
+    if (shown !== name) clearSelection(); // it is about to be covered
     shown = name;
     for (const [key, { pane, button }] of Object.entries(panes)) {
       const open = key === shown;
