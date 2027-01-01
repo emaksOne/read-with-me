@@ -100,7 +100,7 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 - Access control is one gate in front of every route, including book files and the frontend, so new routes are protected by default.
 - Pairing: a random secret, kept in the data directory and readable only by the user. The QR link carries it once; the server exchanges it for a long-lived `HttpOnly`, `SameSite=Strict` cookie and redirects to a clean URL. The secret never reaches the logs.
 - The Mac itself is recognised by the connection's peer address, never by a request header. Requests with an unknown `Host` are refused.
-- The address uses the Mac's `.local` name, with the IP address as a fallback. Traffic is plain HTTP; this is an accepted risk on the home Wi-Fi.
+- The address is `read-with-me.local`, a name the app announces itself, with the IP address as a fallback. The Mac's own `.local` name proved unreliable (037). Traffic is plain HTTP; this is an accepted risk on the home Wi-Fi.
 
 **Keeping awake**
 - Idle sleep is prevented with the macOS `caffeinate` tool tied to the app's process, so any exit releases it. System power settings are never changed.
