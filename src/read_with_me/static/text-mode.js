@@ -7,11 +7,12 @@
 
 import { createAddPicture } from "./add-picture.js";
 import { errorMessage } from "./api.js";
-import { dataArrived, lost, onReturn, unpaired, unreachable } from "./connection.js";
+import { dataArrived, failure, gotNoAnswer, lost, onReturn } from "./connection.js";
 import { createPageWindow } from "./page-window.js";
 import { createTextModeSource } from "./passage.js";
 import { clearSelection } from "./phone.js";
 import { createPictureView } from "./picture-view.js";
+import { store, stored } from "./stored.js";
 import { buildBlocks, pageText } from "./text-blocks.js";
 import { createTextHighlights } from "./text-highlights.js";
 
@@ -26,22 +27,6 @@ const MAX_LOADING = 3;
 const LOAD_DELAY_MS = 80;
 // Converted pages kept in memory, so that scrolling back needs no Mac.
 const MAX_KEPT_PAGES = 40;
-
-function stored(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function store(key, value) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Storage unavailable: it just isn't remembered.
-  }
-}
 
 /** The place the reader left in this book, if the book is being opened at that page. */
 function rememberedPlace(bookId, page) {
@@ -105,7 +90,7 @@ export function createTextView({
 }) {
   let book = null;
   let loadTimer = 0;
-  const loading = new Map(); // page → AbortController
+  const loading = new Map(); // page → { request: AbortController, since }
   const converted = new Map(); // page → its JSON, used last comes last
   const failed = new Set(); // pages that wait for the Mac's return or a tap on Try again
 
@@ -132,7 +117,7 @@ export function createTextView({
     createPage,
     onPageChange,
     onWindowChange() {
-      for (const [page, request] of loading) if (!pages.has(page)) request.abort();
+      for (const [page, { request }] of loading) if (!pages.has(page)) request.abort();
       for (const page of failed) if (!pages.has(page)) failed.delete(page);
       // What is in memory goes in at once; the rest is asked for.
       for (const page of pages.unfilled()) if (converted.has(page)) fill(page);
@@ -247,7 +232,7 @@ export function createTextView({
   async function load(page) {
     const forBook = book;
     const request = new AbortController();
-    loading.set(page, request);
+    loading.set(page, { request, since: performance.now() });
     let error = null;
     try {
       const content = await fetchPage(page, request.signal);
@@ -256,7 +241,7 @@ export function createTextView({
     } catch (reason) {
       error = reason;
     }
-    if (loading.get(page) === request) loading.delete(page);
+    if (loading.get(page)?.request === request) loading.delete(page);
     if (book !== forBook) return;
     if (!request.signal.aborted) {
       if (error) fail(page, error);
@@ -279,11 +264,11 @@ export function createTextView({
       return;
     }
     failed.add(page);
-    const noAnswer = error instanceof TypeError;
-    if (noAnswer) lost();
-    else if (error.status !== 403) console.error(error);
+    const noAnswer = gotNoAnswer(error);
+    if (!noAnswer && error.status !== 403) console.error(error);
     const original = error.status === 503;
-    const message = noAnswer ? `This page could not be loaded: ${unreachable()}` : error.message;
+    const reason = failure(error);
+    const message = noAnswer ? `This page could not be loaded: ${reason}` : reason;
     showNote(page, createNote(message, original
       ? { label: "Show original", run: () => {
         pages.goTo({ page });
@@ -305,16 +290,19 @@ export function createTextView({
     loadSoon();
   }
 
-  // The Mac is back: what was being loaded is lost if it was away, and what failed is due.
-  onReturn(({ wasAway }) => {
+  // The Mac is back. What may be lost is asked for again, or it could keep new pages waiting
+  // for ever; the Mac converts a page once however often it is asked. What failed is due too.
+  onReturn(({ lostBefore }) => {
     if (!book) return;
-    if (wasAway) {
-      for (const request of loading.values()) request.abort();
-      loading.clear();
+    for (const [page, { request, since }] of loading) {
+      if (since >= lostBefore) continue;
+      request.abort();
+      loading.delete(page);
     }
+    const imagesToo = lostBefore > -Infinity;
     for (const page of [...failed]) retry(page);
     for (const image of container.querySelectorAll("img")) {
-      if (!("failed" in image.dataset) && !(wasAway && !image.complete)) continue;
+      if (!("failed" in image.dataset) && !(imagesToo && !image.complete)) continue;
       delete image.dataset.failed;
       const url = image.src;
       image.src = "";
@@ -328,7 +316,7 @@ export function createTextView({
   function close() {
     book = null;
     clearTimeout(loadTimer);
-    for (const request of loading.values()) request.abort();
+    for (const { request } of loading.values()) request.abort();
     loading.clear();
     converted.clear();
     failed.clear();

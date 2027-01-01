@@ -293,13 +293,16 @@ class _BlockBuilder:
 
     def _panel_of(self, line: Line) -> int | None:
         """The smallest box behind the line."""
-        around = [
-            (panel.height, index)
+        around = self._panels_behind(line)
+        return min(around, key=lambda index: self._panels[index].height, default=None)
+
+    def _panels_behind(self, line: Line) -> list[int]:
+        return [
+            index
             for index, panel in enumerate(self._panels)
             if panel.top - 3 <= line.box.middle <= panel.bottom + 3
             and panel.left - 3 <= line.box.left
         ]
-        return min(around)[1] if around else None
 
     def _right_edge(self, panel: int | None) -> float:
         """How far full lines reach, inside a box or outside of all."""
@@ -447,12 +450,7 @@ class _BlockBuilder:
         return CodeBlock(rows, boxed=lines[0].panel is not None)
 
     def _usual_code_left(self, line: Line) -> float | None:
-        edges = [
-            panel.left
-            for panel in self._panels
-            if panel.top - 3 <= line.box.middle <= panel.bottom + 3
-            and panel.left - 3 <= line.box.left
-        ]
+        edges = [self._panels[index].left for index in self._panels_behind(line)]
         if not edges or self._code_padding is None:
             return None
         return max(edges) + self._code_padding

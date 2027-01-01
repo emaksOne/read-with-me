@@ -27,6 +27,8 @@ let problem = null; // null, "unreachable" or "unpaired"
 let failures = 0;
 // Something may have failed to load since the last time the listeners were told.
 let missed = false;
+// Requests sent before this may never be answered: the phone was locked, or got no answer.
+let lostBefore = -Infinity;
 let awakeUntil = null; // set while the notice is due
 let dismissed = null;
 let timer = 0;
@@ -40,6 +42,26 @@ const errorBoxes = new Set();
 
 /** The end of a "Could not …: " message about a request that got no answer. */
 export const unreachable = () => (isPhone ? MAC_UNREACHABLE : APP_UNREACHABLE);
+
+/**
+ * Whether a request failed because no answer came. fetch() reports that as a TypeError, and as
+ * an AbortError if it was given up: Safari drops the reason given to abort().
+ */
+export const gotNoAnswer = (error) => error instanceof TypeError || error.name === "AbortError";
+
+/** Why a request failed, fit to show. Without an answer, it also has the Mac checked soon. */
+export function failure(error) {
+  if (!gotNoAnswer(error)) return error.message;
+  lost();
+  return unreachable();
+}
+
+/** A signal that ends a request like one without an answer, if it takes longer than this. */
+export function noAnswerAfter(ms) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
 
 /** The message for a request refused because this phone isn't paired (HTTP 403). */
 export const unpaired = () => UNPAIRED;
@@ -63,8 +85,9 @@ export function dataArrived() {
 }
 
 /**
- * Runs listener({ wasAway }) when the Mac answers again after something may have failed.
- * wasAway: the Mac was away for sure, so requests still waiting are lost too.
+ * Runs listener({ wasAway, lostBefore }) when the Mac answers again after something may have
+ * failed. wasAway: the Mac was away for sure, so requests still waiting are lost. lostBefore:
+ * requests sent before this time (of performance.now()) may be lost, also if it wasn't away.
  */
 export function onReturn(listener) {
   listeners.add(listener);
@@ -175,6 +198,7 @@ async function beat() {
   } else if (response === null) {
     failures += 1;
     missed = true;
+    lostBefore = performance.now();
     if (isPhone && failures >= FAILURES_TO_SAY_SO) problem = "unreachable";
     schedule(problem ? RETRY_MS : RECHECK_MS);
   } else if (response.status === 403) {
@@ -203,7 +227,9 @@ function reached(answer) {
   missed = false;
   lastReturn = performance.now();
   clearErrorBoxes();
-  for (const listener of listeners) listener({ wasAway });
+  const event = { wasAway, lostBefore };
+  lostBefore = -Infinity;
+  for (const listener of listeners) listener(event);
 }
 
 /** Puts the bar on the page and starts the heartbeat. */
@@ -221,7 +247,10 @@ export function watchConnection() {
       pause();
       return;
     }
-    if (hiddenSince !== null && Date.now() - hiddenSince > LONG_HIDDEN_MS) missed = true;
+    if (hiddenSince !== null && Date.now() - hiddenSince > LONG_HIDDEN_MS) {
+      missed = true;
+      lostBefore = performance.now();
+    }
     hiddenSince = null;
     beat();
   });

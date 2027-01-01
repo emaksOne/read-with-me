@@ -1,6 +1,6 @@
 // The button under the full-screen picture that adds it to the chat.
 
-import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
+import { clearOnReturn, failure, lost, onReturn } from "./connection.js";
 
 // A sleeping Mac doesn't refuse, it just never answers. Long enough for a page being converted.
 const TIMEOUT_MS = 30_000;
@@ -66,9 +66,8 @@ export function createAddPicture({ view, onAdd, onAdded }) {
     try {
       await Promise.race([Promise.all([onAdd(picture, request.signal), wait(MIN_ADDING_MS)]), givenUp]);
     } catch (error) {
-      const noAnswer = error instanceof TypeError;
-      if (noAnswer || request.signal.aborted) lost();
-      problem = noAnswer ? unreachable() : error.message;
+      if (request.signal.aborted) lost();
+      problem = failure(error);
     }
     clearTimeout(timer);
     adding.delete(picture.chatUrl);

@@ -40,12 +40,14 @@ class Script:
     """Controls the conversion process and sees which pages it starts."""
 
     def __init__(self, directory: Path) -> None:
-        (directory / "crash").mkdir(parents=True)
+        for name in ("crash", "hang"):
+            (directory / name).mkdir(parents=True)
         self._directory = directory
 
-    def worker(self) -> PageWorker:
+    def worker(self, version: int) -> PageWorker:
         script = str(scripted_page_worker.__file__)
-        return PageWorker([sys.executable, script, str(self._directory)])
+        command = [sys.executable, script, str(self._directory), str(version)]
+        return PageWorker(command, version)
 
     @property
     def started(self) -> list[int]:
@@ -61,6 +63,12 @@ class Script:
     def crash_on(self, page: int) -> None:
         (self._directory / "crash" / str(page)).touch()
 
+    def hang_on(self, page: int) -> None:
+        (self._directory / "hang" / str(page)).touch()
+
+    def stop_hanging_on(self, page: int) -> None:
+        (self._directory / "hang" / str(page)).unlink()
+
 
 @pytest.fixture
 def script(tmp_path: Path) -> Script:
@@ -68,8 +76,10 @@ def script(tmp_path: Path) -> Script:
 
 
 @contextmanager
-def started(config: Config, script: Script) -> Iterator[TestClient]:
-    app = create_app(config, provider=FakeProvider(), page_worker=script.worker())
+def started(
+    config: Config, script: Script, version: int = CONVERTER_VERSION
+) -> Iterator[TestClient]:
+    app = create_app(config, provider=FakeProvider(), page_worker=script.worker(version))
     with mac_client(app) as client:
         yield client
 
@@ -93,17 +103,13 @@ def results_of(config: Config, book_id: int) -> Path:
     return config.data_dir / "text-mode" / str(book_id)
 
 
-def all_converted(config: Config, book_id: int, pages: int) -> Callable[[], bool]:
-    return lambda: len(list(results_of(config, book_id).rglob("*.json"))) == pages
-
-
 def test_the_page_being_read_comes_first_then_its_neighbours(
     config: Config, script: Script
 ) -> None:
     with started(config, script) as client:
         book_id = book_of(client, 6)
         get_page(client, book_id, 4)
-        wait_until(all_converted(config, book_id, 6))
+        wait_until(lambda: len(script.started) == 6)
 
         assert script.started == [4, 5, 3, 6, 2, 1]
 
@@ -144,7 +150,8 @@ def test_a_page_is_converted_once_for_two_devices(config: Config, script: Script
                 wait_until(lambda: script.started == [2])
                 time.sleep(0.05)
                 script.release()
-        wait_until(all_converted(config, book_id, 3))
+        for page in (1, 3):
+            get_page(client, book_id, page)
 
         assert first == second
         assert sorted(script.started) == [1, 2, 3]
@@ -153,52 +160,46 @@ def test_a_page_is_converted_once_for_two_devices(config: Config, script: Script
 def test_the_result_is_reused_after_a_restart(config: Config, script: Script) -> None:
     with started(config, script) as client:
         book_id = book_of(client, 2)
-        page = get_page(client, book_id, 1)
-        wait_until(all_converted(config, book_id, 2))
+        pages = [get_page(client, book_id, page) for page in (1, 2)]
 
     with started(config, script) as client:
-        assert get_page(client, book_id, 1) == page
-        assert get_page(client, book_id, 2)["page"] == 2
+        assert [get_page(client, book_id, page) for page in (1, 2)] == pages
     assert sorted(script.started) == [1, 2]
 
 
 def test_an_interrupted_conversion_goes_on_when_the_book_is_opened_again(
     config: Config, script: Script
 ) -> None:
+    script.hang_on(2)
     with started(config, script) as client:
         book_id = book_of(client, 4)
         get_page(client, book_id, 1)
-        script.hold()
-        wait_until(lambda: len(script.started) >= 2)
+        wait_until(lambda: script.started == [1, 2])
         stopping = time.monotonic()
-    assert time.monotonic() - stopping < 5
-    script.release()
-    done = len(list(results_of(config, book_id).rglob("*.json")))
-    assert done < 4
-    assert not list(results_of(config, book_id).rglob("*.tmp"))
+    assert time.monotonic() - stopping < 3
+    script.stop_hanging_on(2)
 
     with started(config, script) as client:
-        get_page(client, book_id, 1)
-        wait_until(all_converted(config, book_id, 4))
-    assert script.started.count(1) == 1
+        assert [get_page(client, book_id, page)["page"] for page in (1, 2, 3, 4)] == [1, 2, 3, 4]
+    assert sorted(script.started) == [1, 2, 2, 3, 4]
 
 
 def test_a_newer_converter_replaces_the_old_results(
-    config: Config, script: Script, monkeypatch: pytest.MonkeyPatch
+    config: Config, script: Script
 ) -> None:
-    with started(config, script) as client:
-        book_id = book_of(client, 1)
-        get_page(client, book_id, 1)
-    [old] = results_of(config, book_id).iterdir()
-    monkeypatch.setattr(
-        "read_with_me.text_mode.service.CONVERTER_VERSION", CONVERTER_VERSION + 1
-    )
+    with started(config, script, version=7) as client:
+        book_id = book_of(client, 2)
+        assert [get_page(client, book_id, page)["version"] for page in (1, 2)] == [7, 7]
 
-    with started(config, script) as client:
-        get_page(client, book_id, 1)
-        assert script.started == [1, 1]
-        wait_until(lambda: not old.exists())
-        assert len(list(results_of(config, book_id).iterdir())) == 1
+    with started(config, script, version=8) as client:
+        page = get_page(client, book_id, 1)
+        wait_until(lambda: script.started == [1, 2, 1, 2])
+
+    assert page["version"] == 8
+    # The old results are gone: they would be used here.
+    with started(config, script, version=7) as client:
+        get_page(client, book_id, 2)
+        assert script.started.count(2) == 3
 
 
 def test_a_page_that_crashes_the_converter_is_shown_as_a_picture(
@@ -213,6 +214,23 @@ def test_a_page_that_crashes_the_converter_is_shown_as_a_picture(
         assert picture(client, f"{page_url(book_id, 2)}/pictures/0").width > 1000
         [(kind, _)] = outline(get_page(client, book_id, 3)["blocks"])
         assert kind == "paragraph"
+
+
+def test_a_page_that_never_finishes_holds_the_others_up_for_seconds_only(
+    config: Config, script: Script
+) -> None:
+    script.hang_on(2)
+    with started(config, script) as client:
+        book_id = book_of(client, 4)
+        get_page(client, book_id, 1)
+        wait_until(lambda: script.started == [1, 2])
+        asked = time.monotonic()
+
+        assert get_page(client, book_id, 4)["page"] == 4
+
+        assert time.monotonic() - asked < 10
+        [block] = get_page(client, book_id, 2)["blocks"]
+        assert (block["type"], block["kind"]) == ("picture", "page")
 
 
 def test_the_assistant_does_not_see_the_results(config: Config, script: Script) -> None:

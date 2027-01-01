@@ -120,18 +120,26 @@ def _main_font(lines: list[Line]) -> Font | None:
     return fonts.most_common(1)[0][0] if fonts else None
 
 
-def _is_unnumbered_caption(line: Line, page: PageMetrics) -> bool:
-    """In a book without "Figure 3", small print that is centred or fills the width."""
+def looks_like_caption(line: Line, page: PageMetrics) -> bool:
+    """Small print that is centred or fills the width."""
     centred = (
-        abs(line.box.left + line.box.right - page.left - page.right) < 0.16 * page.column
+        abs(line.box.center - (page.left + page.right) / 2) < 0.08 * page.column
         and line.box.left > page.left + 4
     )
     return (
-        not page.numbered_captions
+        line.size < 0.93 * page.size
         and line.family == page.family
-        and 0.6 * page.size < line.size < 0.93 * page.size
         and len(line.words) >= 3
         and (centred or line.box.width > 0.9 * page.column)
+    )
+
+
+def _is_unnumbered_caption(line: Line, page: PageMetrics) -> bool:
+    """In a book without "Figure 3", what looks like a caption is one, unless it is tiny."""
+    return (
+        not page.numbered_captions
+        and line.size > 0.6 * page.size
+        and looks_like_caption(line, page)
     )
 
 

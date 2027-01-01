@@ -7,7 +7,7 @@ import { createChatSelection } from "./chat-selection.js";
 import { createChats } from "./chats.js";
 import { confirmWith } from "./confirm.js";
 import {
-  clearOnReturn, dataArrived, lost, onReturn, unreachable, watchConnection,
+  clearOnReturn, dataArrived, failure, onReturn, watchConnection,
 } from "./connection.js";
 import { createConversation } from "./conversation.js";
 import { createLayout } from "./layout.js";
@@ -116,6 +116,7 @@ const threadConversation = createConversation({
   onSent: () => {},
   onJumpToPage: goToPage,
   onThreadStarted: (thread) => threads.started(thread),
+  getThreadIds: () => threads.ids,
   imageDialog: document.getElementById("image-dialog"),
 });
 const threads = createThreads({
@@ -317,9 +318,8 @@ async function deleteBook(book) {
   let response;
   try {
     response = await fetch(`/api/books/${book.id}`, { method: "DELETE" });
-  } catch {
-    showError([`Could not delete “${book.title}”: ${unreachable()}`]);
-    lost();
+  } catch (error) {
+    showError([`Could not delete “${book.title}”: ${failure(error)}`]);
     return;
   }
   // 404: already gone, which is what the reader wanted.
@@ -385,9 +385,8 @@ async function loadBooks() {
   let response;
   try {
     response = await fetch("/api/books");
-  } catch {
-    showError([`Could not load the library: ${unreachable()}`]);
-    lost();
+  } catch (error) {
+    showError([`Could not load the library: ${failure(error)}`]);
     return null;
   }
   if (!response.ok) {
@@ -416,9 +415,8 @@ async function uploadBooks(files) {
         const response = await fetch("/api/books", { method: "POST", body: form });
         if (response.ok) lastAddedId = (await response.json()).id;
         else errors.push(await errorMessage(response));
-      } catch {
-        errors.push(`Could not add “${file.name}”: ${unreachable()}`);
-        lost();
+      } catch (error) {
+        errors.push(`Could not add “${file.name}”: ${failure(error)}`);
       }
     }
   } finally {

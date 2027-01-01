@@ -20,20 +20,19 @@ function create(tag, className, ...children) {
 /**
  * Builds the page's blocks. pictureUrl(id) is where a picture is; onOpenPicture(picture) runs
  * when the reader taps one, with { id, box, width, height, text, label }.
- * Returns { blocks, items }: the elements in order, and every word and picture in reading
- * order as { element, box, kind }, box being [x, y, width, height] in fractions of the page
- * and kind "word" or "picture". highlight_items.py counts them in the same order. A picture's
- * item also has its id and its layer, an element over the picture to draw on; the two are in
- * a frame of their own.
+ * Returns { blocks, items }: the elements in order, and every word and picture, at the number
+ * the page's JSON gives it, as { element, box, kind }, box being [x, y, width, height] in
+ * fractions of the page and kind "word" or "picture". A picture's item also has its id and its
+ * layer, an element over the picture to draw on; the two are in a frame of their own.
  */
 export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
   const items = [];
 
-  function word({ text, box, style = "", script }) {
+  function word({ item, text, box, style = "", script }) {
     const classes = [...style].map((letter) => STYLE_CLASSES[letter]);
     if (style.includes("c") && text.length <= SHORT_CODE) classes.push("unbroken");
     const element = create("span", [...classes, script].filter(Boolean).join(" "), text);
-    items.push({ element, box, kind: "word" });
+    items[item] = { element, box, kind: "word" };
     return element;
   }
 
@@ -58,7 +57,7 @@ export function buildBlocks(page, { pictureUrl, onOpenPicture }) {
     });
     image.src = pictureUrl(data.id);
     const layer = create("span", "picture-marks");
-    items.push({ element: image, box: data.box, kind: "picture", id: data.id, layer });
+    items[data.item] = { element: image, box: data.box, kind: "picture", id: data.id, layer };
     return create("span", "picture-frame", image, layer);
   }
 

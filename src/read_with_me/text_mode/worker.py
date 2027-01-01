@@ -16,14 +16,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from read_with_me.text_mode.converter import ConvertedPage, Converter
+from read_with_me.storage import Rect
+from read_with_me.text_mode.converter import CONVERTER_VERSION, ConvertedPage, Converter
 from read_with_me.text_mode.pictures import Purpose
 
 log = logging.getLogger(__name__)
 
 WORKER_COMMAND = (sys.executable, "-m", "read_with_me.text_mode.worker")
-# Far more than any page needs (the slowest took 0.2 s, and a book's first page a few more).
-_TIME_LIMIT_SECONDS = 120.0
+# After this long a page counts as hanging, while the reader waits for the others. Real ones
+# took at most 0.3 s, and the first page of a book, which needs the whole book read, 3 s.
+_PAGE_SECONDS = 5.0
+_FIRST_PAGE_SECONDS = 15.0
 
 
 @dataclass(frozen=True)
@@ -45,11 +48,13 @@ class PageWorker:
     stop() may come from another."""
 
     def __init__(
-        self, command: Sequence[str] = WORKER_COMMAND, time_limit: float = _TIME_LIMIT_SECONDS
+        self, command: Sequence[str] = WORKER_COMMAND, version: int = CONVERTER_VERSION
     ) -> None:
+        """version is that of the converter the command runs."""
+        self.version = version
         self._command = list(command)
-        self._time_limit = time_limit
         self._process: subprocess.Popen[bytes] | None = None
+        self._has_read: BookFiles | None = None  # the book the process has converted pages of
         self._starting = threading.Lock()
 
     def convert(self, book: BookFiles, number: int) -> ConvertedPage:
@@ -59,14 +64,8 @@ class PageWorker:
         """The page as one picture, without trying to read it."""
         return cast(ConvertedPage, self._call("whole_page", book, number))
 
-    def picture(
-        self,
-        book: BookFiles,
-        number: int,
-        fractions: tuple[float, float, float, float],
-        purpose: Purpose,
-    ) -> bytes:
-        return cast(bytes, self._call("picture", book, number, fractions, purpose))
+    def picture(self, book: BookFiles, number: int, region: Rect, purpose: Purpose) -> bytes:
+        return cast(bytes, self._call("picture", book, number, region, purpose))
 
     def stop(self) -> None:
         """Ends the process at once: it writes no files, so nothing is left half done.
@@ -80,7 +79,10 @@ class PageWorker:
     def _call(self, method: str, book: BookFiles, *arguments: object) -> object:
         process = self._running_process()
         assert process.stdin and process.stdout
-        timer = threading.Timer(self._time_limit, process.kill)
+        if self._has_read != book:
+            self._has_read = None  # the process keeps one book open
+        first = method == "convert" and self._has_read is None
+        timer = threading.Timer(_FIRST_PAGE_SECONDS if first else _PAGE_SECONDS, process.kill)
         timer.daemon = True
         timer.start()
         try:
@@ -95,11 +97,14 @@ class PageWorker:
             timer.cancel()
         if not succeeded:
             raise UnreadablePageError(result)
+        if first:
+            self._has_read = book
         return result
 
     def _running_process(self) -> subprocess.Popen[bytes]:
         with self._starting:
             if self._process is None or self._process.poll() is not None:
+                self._has_read = None
                 self._process = subprocess.Popen(
                     self._command, stdin=subprocess.PIPE, stdout=subprocess.PIPE
                 )

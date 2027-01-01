@@ -20,49 +20,66 @@
 // page, and with onError(message), null to take the message away.
 
 import {
-  clearOnReturn, lost, onReturn, unpaired, unreachable,
+  clearOnReturn, gotNoAnswer, lost, noAnswerAfter, onReturn, unpaired, unreachable,
 } from "./connection.js";
 import { isPhone } from "./phone.js";
+import { store, stored } from "./stored.js";
 import { createTextView } from "./text-mode.js";
-import { currentTheme } from "./theme.js";
 
 // Wait this long after the last page change before telling the backend.
 const SAVE_DELAY_MS = 800;
+// A request cut off without notice, as by locking the phone, would be waited for for ever.
+const ANSWER_TIMEOUT_MS = 4_000;
+const OPENING_TIMEOUT_MS = 10_000;
+// Without input for this long, the reader may have been reading on another device. It only
+// matters if the book was in fact read there meanwhile.
+const AWAY_MS = 5_000;
+// Who came back and has been reading for this long before the Mac answered stays there.
+const SETTLED_IN_MS = 3_000;
+const INPUT_EVENTS = [
+  "pointerdown", "pointermove", "touchstart", "touchmove", "wheel", "keydown",
+];
 
 const loadOriginalView = () => import("./viewer.js");
 // The desktop has no other view. A phone loads pdf.js when the reader asks for it.
 if (!isPhone) await loadOriginalView();
 
 /**
- * Persists the reader's current page, debounced: only the last page within
- * SAVE_DELAY_MS is sent. flush() sends a pending save right away. A save that got no
- * answer stays pending, for the next flush(). saved is the last page the server is known
- * to have, as { bookId, page }, for telling whether another device moved on since;
- * settled() waits for the save on its way.
+ * Persists the reader's current page, debounced: only the last page within SAVE_DELAY_MS is
+ * sent, once ready() resolves. flush() sends a pending save right away. A save that got no
+ * answer stays pending, for the next flush(). The Mac refuses a page from a device that missed
+ * another one's: onRefused(bookId) runs then. settled() waits for the saves on their way.
  */
-function createPageSaver() {
+function createPageSaver({ ready, onRefused }) {
   let pending = null; // { bookId, page }
   let timer = null;
-  let saved = null;
+  // What the Mac has: { bookId, page, sent }. sent are the pages sent since, in order, while
+  // it isn't known whether they arrived.
+  let known = null;
   let sending = Promise.resolve();
 
-  function send(save, { keepalive = false } = {}) {
+  async function send(save, { keepalive = false } = {}) {
     const { bookId, page } = save;
-    sending = fetch(`/api/books/${bookId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ last_page: page }),
-      keepalive,
-    })
-      .then((response) => {
-        if (response.ok) saved = { bookId, page };
-      })
-      .catch(() => {
-        // Losing a reading position is not worth interrupting the reader for.
-        lost();
-        pending ??= save;
+    const before = known?.bookId === bookId ? known : null;
+    const body = { last_page: page, expected_last_page: before?.sent.at(-1) ?? before?.page };
+    before?.sent.push(page);
+    try {
+      const response = await fetch(`/api/books/${bookId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        keepalive,
+        signal: noAnswerAfter(ANSWER_TIMEOUT_MS),
       });
-    return sending;
+      if (response.ok && before) {
+        before.page = page;
+        before.sent.splice(0, before.sent.indexOf(page) + 1);
+      } else if (response.status === 409) onRefused(bookId);
+    } catch {
+      // Losing a reading position is not worth interrupting the reader for.
+      lost();
+      pending ??= save;
+    }
   }
 
   function flush(options) {
@@ -71,53 +88,51 @@ function createPageSaver() {
     if (!pending) return Promise.resolve();
     const save = pending;
     pending = null;
-    return send(save, options);
+    const sent = send(save, options);
+    sending = Promise.all([sending, sent]);
+    return sent;
+  }
+
+  /** Drops a pending save for this book without sending it. */
+  function discard(bookId) {
+    if (pending?.bookId !== bookId) return;
+    clearTimeout(timer);
+    timer = null;
+    pending = null;
   }
 
   return {
     save(bookId, page) {
       if (pending && pending.bookId !== bookId) flush();
+      if (known?.bookId === bookId && known.page === page && known.sent.length === 0) {
+        discard(bookId); // the reader went back to where they were
+        return;
+      }
       pending = { bookId, page };
       clearTimeout(timer);
-      timer = setTimeout(flush, SAVE_DELAY_MS);
+      timer = setTimeout(async () => {
+        await ready();
+        flush();
+      }, SAVE_DELAY_MS);
     },
     flush,
+    discard,
     settled: () => sending,
-    get saved() {
-      return saved;
-    },
     /** Notes the page the server reported. */
     noteSaved(bookId, page) {
-      saved = { bookId, page };
+      known = { bookId, page, sent: [] };
     },
-    /** Drops a pending save for this book without sending it. */
-    discard(bookId) {
-      if (pending?.bookId !== bookId) return;
-      clearTimeout(timer);
-      timer = null;
-      pending = null;
-    },
+    /** Whether the page the server reports can be one from here. */
+    isOwn: (bookId, page) =>
+      known?.bookId === bookId && (known.page === page || known.sent.includes(page)),
   };
 }
 
 const viewKey = (bookId) => `read-with-me.view.${bookId}`;
 
 /** The view the reader chose for a book with text: "text" until they choose "original". */
-function rememberedView(bookId) {
-  try {
-    return localStorage.getItem(viewKey(bookId)) === "original" ? "original" : "text";
-  } catch {
-    return "text";
-  }
-}
-
-function rememberView(bookId, name) {
-  try {
-    localStorage.setItem(viewKey(bookId), name);
-  } catch {
-    // Storage unavailable: the choice lasts until the book is opened again.
-  }
-}
+const rememberedView = (bookId) =>
+  stored(viewKey(bookId)) === "original" ? "original" : "text";
 
 /**
  * Wires the open book to its DOM. original and text are the elements and callbacks of the two
@@ -131,7 +146,12 @@ export function createBookView(elements) {
     onPageChange,
   } = elements;
 
-  const saver = createPageSaver();
+  const saver = createPageSaver({
+    ready: () => following,
+    onRefused(bookId) {
+      if (bookId === openBookId) followOtherDevice();
+    },
+  });
   const views = {}; // by name, each made when it is first needed
   let view = null; // the one showing
   let openBookId = null;
@@ -205,7 +225,7 @@ export function createBookView(elements) {
   function switchTo(name) {
     const bookId = openBookId ?? failedBookId;
     if (bookId === null) return;
-    rememberView(bookId, name);
+    store(viewKey(bookId), name);
     offerView(name === "original" ? "text" : "original"); // also if the Mac doesn't answer now
     const page = view?.currentPage;
     load(bookId, { place: page ? { page } : requestedPlace });
@@ -214,7 +234,7 @@ export function createBookView(elements) {
 
   function goToTypedPage() {
     const page = Number.parseInt(pageInput.value, 10);
-    if (view && Number.isInteger(page) && page >= 1 && page <= view.pageCount) view.goToPage(page);
+    if (view && Number.isInteger(page) && page >= 1 && page <= view.pageCount) choosePage(page);
     pageInput.value = String(view?.currentPage ?? ""); // undo anything that isn't a page
   }
   pageInput.addEventListener("change", goToTypedPage);
@@ -229,32 +249,76 @@ export function createBookView(elements) {
   // Closing the tab or the app must not lose the last page.
   window.addEventListener("pagehide", () => saver.flush({ keepalive: true }));
 
-  // A phone's tab stays open for days and is rarely closed: leaving it saves the page, and
-  // coming back follows the Mac if the book was read there meanwhile.
-  if (isPhone) {
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) saver.flush({ keepalive: true });
-      else followOtherDevice();
-    });
+  // Reading on two devices ---------------------------------------------------
+  // The book may have been read on another device while this page stayed open. When the reader
+  // comes back here, it goes to the page last read there. Who is reading here isn't moved.
+
+  let lastInput = performance.now();
+  // Set when the reader came back, until the Mac has said where the book is: { page, at }.
+  let cameBack = null;
+  // The newest look at the Mac's page; no page is saved before it is over.
+  let following = Promise.resolve();
+  let looks = 0;
+
+  function comeBack() {
+    if (openBookId === null || !view?.currentPage) return; // an opening book is up to date
+    cameBack = { page: view.currentPage, at: performance.now() };
+    followOtherDevice();
   }
 
-  async function followOtherDevice() {
+  /** The reader chose a page here, which settles where they are. */
+  function choosePage(page) {
+    cameBack = null;
+    lastInput = performance.now();
+    view?.goToPage(page);
+  }
+
+  function followOtherDevice() {
+    following = look();
+    return following;
+  }
+
+  async function look() {
     const bookId = openBookId;
     const current = generation;
-    if (bookId === null || !view?.currentPage) return;
+    const mine = ++looks;
+    if (bookId === null || !view?.currentPage || document.hidden) return;
     await saver.settled();
-    const book = await fetchBook(bookId).catch(() => null);
-    if (!book || current !== generation || !view.currentPage) return;
+    const book = await fetchBook(bookId, ANSWER_TIMEOUT_MS).catch(() => null);
+    if (mine !== looks || current !== generation || !view.currentPage) return;
+    if (!book) {
+      lost();
+      return;
+    }
+    const now = performance.now();
     const page = view.currentPage;
-    const movedElsewhere = saver.saved?.bookId === bookId && saver.saved.page !== book.last_page;
+    const isReadingHere = cameBack
+      ? page !== cameBack.page && now - cameBack.at > SETTLED_IN_MS
+      : now - lastInput < AWAY_MS;
+    const readElsewhere = !saver.isOwn(bookId, book.last_page);
+    cameBack = null;
     saver.noteSaved(bookId, book.last_page);
-    if (book.last_page === page) return;
-    if (movedElsewhere) goToPage(book.last_page);
-    else saver.save(bookId, page); // the save on leaving did not get through
+    if (book.last_page === page || (readElsewhere && !isReadingHere)) {
+      saver.discard(bookId); // it is older than the Mac's
+      if (book.last_page !== page) view.goToPage(book.last_page);
+    } else saver.save(bookId, page); // the last one did not get through, or is newer
   }
 
-  async function fetchBook(bookId) {
-    const response = await fetch(`/api/books/${bookId}`);
+  for (const type of INPUT_EVENTS) {
+    window.addEventListener(type, () => {
+      const isBack = performance.now() - lastInput > AWAY_MS;
+      lastInput = performance.now();
+      if (isBack) comeBack();
+    }, { capture: true, passive: true });
+  }
+  window.addEventListener("focus", comeBack);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) saver.flush({ keepalive: true });
+    else comeBack();
+  });
+
+  async function fetchBook(bookId, timeout) {
+    const response = await fetch(`/api/books/${bookId}`, { signal: noAnswerAfter(timeout) });
     if (!response.ok) {
       throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
     }
@@ -264,7 +328,7 @@ export function createBookView(elements) {
   /** Why the book did not open. pdf.js reports a request without an answer as unknown. */
   function openingError(error) {
     if (error.status === 403) return unpaired();
-    const noAnswer = error instanceof TypeError || error.name === "UnknownErrorException";
+    const noAnswer = gotNoAnswer(error) || error.name === "UnknownErrorException";
     return noAnswer
       ? `This book could not be opened: ${unreachable()}`
       : "This book could not be opened. The file may be missing or damaged.";
@@ -312,7 +376,7 @@ export function createBookView(elements) {
     try {
       // Send the previous book's pending page first, so reopening it is exact.
       await saver.flush();
-      const book = await fetchBook(bookId);
+      const book = await fetchBook(bookId, OPENING_TIMEOUT_MS);
       if (current !== generation) return;
       saver.noteSaved(bookId, book.last_page);
       title.textContent = book.title;
@@ -348,13 +412,11 @@ export function createBookView(elements) {
     } else followOtherDevice(); // also saves the page, if that failed
   });
 
-  const goToPage = (page) => view?.goToPage(page);
-
   return {
     passages: { read: () => view?.passages.read() ?? null },
     open,
     close,
-    goToPage,
+    goToPage: choosePage,
     setTheme: (theme) => view?.setTheme(theme),
     pageContext: async () => view?.pageContext() ?? null,
     get currentPage() {

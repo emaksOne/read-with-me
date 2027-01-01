@@ -12,6 +12,7 @@ from typing import Literal
 
 from read_with_me.text_mode.book_profile import PageMetrics
 from read_with_me.text_mode.geometry import Box, bounds
+from read_with_me.text_mode.line_kinds import looks_like_caption
 from read_with_me.text_mode.lines import (
     CAPTION,
     COLUMN_GAP,
@@ -558,16 +559,7 @@ class Drawings:
             if -4 <= line.box.top - region.box.bottom < 3.5 * page.size + 2
         ]
         for line in below[:2]:
-            centred = (
-                abs(line.box.center - (page.left + page.right) / 2) < 0.08 * page.column
-                and line.box.left > page.left + 4
-            )
-            if line.kind == "caption" or (
-                line.size < 0.93 * page.size
-                and line.family == page.family
-                and len(line.words) >= 3
-                and (centred or line.box.width > 0.9 * page.column)
-            ):
+            if line.kind == "caption" or looks_like_caption(line, page):
                 return line
             if line.kind in PROSE:
                 return None

@@ -122,6 +122,7 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 
 **Data and API**
 - No change to the existing tables is expected. Reading position stays the page number; text size and the chosen view live in the phone's browser.
+- An open page goes to the page last read on another device when the reader comes back to it: the tab is shown or focused again, or is used after 5 seconds without input. Who is reading there isn't moved. With `expected_last_page`, saving a page is refused (409) if another device moved on meanwhile, so an old position never replaces a newer one.
 - New API: pairing, heartbeat with the remaining time, converted pages and their pictures. Artifacts, threads, translation, bookmarks and highlights reuse today's API.
 
 ## Testing Decisions
@@ -130,6 +131,7 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 - **Primary seam: the HTTP API (existing).** FastAPI's test client with a real temporary data directory, real SQLite and the FakeProvider. The client's peer address, host and cookies can be set, so "the Mac", "a paired phone" and "a stranger" are three clients of the same app.
   - Access: a stranger gets nothing from any route, checked over the app's full route list so a new route can't be missed; pairing, clean redirect, persistence across restart, reset, unknown host.
   - Keeping awake: a fake clock and a recording hold/release are injected where the app is created, like the FakeProvider. Heartbeats go through the API; the tests assert when the Mac is held and released.
+  - Text mode: the process that converts pages is injected in the same way. It is an accepted injection point, because a page that hangs, one that crashes the converter, the order of conversion and a newer converter version can't be brought about by uploading a PDF. The injected process runs the real converter; results are still judged over HTTP, except for two facts that no request can show: nothing stays on disk of a deleted book, and nothing is added to the directory the assistant works in.
   - Text mode: generated PDFs are uploaded and their converted pages requested: reading order, joined hyphens, code line breaks, pictures for drawn regions, headers and footers removed, a failing page, a scanned book, deletion with the book.
 - **Secondary seam: the entry point (existing).** The run function with a recording server: the flags, the refused host setting, the reset command.
 - **No new seam** is introduced, and there are still no automated frontend tests. Layout, touch selection, zoom and real sleep behaviour are checked by hand on the iPhone, as listed in each slice.

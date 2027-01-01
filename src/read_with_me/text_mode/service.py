@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from read_with_me.ingestion import PDF_FILENAME, TEXT_FILENAME, book_dir
-from read_with_me.storage import Book
-from read_with_me.text_mode.converter import CONVERTER_VERSION, ConvertedPage
+from read_with_me.storage import Book, Rect
+from read_with_me.text_mode.converter import ConvertedPage
 from read_with_me.text_mode.pictures import Purpose
 from read_with_me.text_mode.worker import (
     BookFiles,
@@ -52,7 +52,7 @@ class _Job:
     book_id: int
     page: int
     # Set for a picture, which is made from a converted page on request.
-    picture: tuple[tuple[float, float, float, float], Purpose] | None = None
+    picture: tuple[Rect, Purpose] | None = None
 
 
 @dataclass
@@ -81,6 +81,7 @@ class TextMode:
         self._books_dir = books_dir
         self._results_dir = results_dir
         self._worker = worker
+        self.version = worker.version
         self._changed = threading.Condition()  # guards everything below
         self._waiting: OrderedDict[_Job, Future[bytes]] = OrderedDict()
         self._running: _Job | None = None
@@ -112,8 +113,7 @@ class TextMode:
         if box is None:
             return None
         if purpose is not None:
-            fractions = cast(tuple[float, float, float, float], tuple(box))
-            return await self._result(_Job(book.id, number, (fractions, purpose)))
+            return await self._result(_Job(book.id, number, (cast(Rect, tuple(box)), purpose)))
         try:
             return self._picture_path(book.id, number, picture_id).read_bytes()
         except FileNotFoundError:
@@ -269,7 +269,7 @@ class TextMode:
             _write(self._page_path(job.book_id, job.page), converted.json)
 
     def _version_dir(self, book_id: int) -> Path:
-        return self._results_dir / str(book_id) / f"v{CONVERTER_VERSION}"
+        return self._results_dir / str(book_id) / f"v{self.version}"
 
     def _page_path(self, book_id: int, page: int) -> Path:
         return self._version_dir(book_id) / f"{page}.json"

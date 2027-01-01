@@ -1,6 +1,8 @@
 """A converted page: an ordered list of blocks, and the JSON it is stored and served as.
 
 Boxes in the JSON are [x, y, width, height] as fractions of the page, like highlights.
+Every word and picture has its number in reading order, from 0, as "item": highlights refer
+to them by it. Nobody else may count them.
 """
 
 from collections.abc import Callable, Iterator
@@ -103,19 +105,18 @@ class PageJson:
         self._height = height
         self._body_size = body_size
         self._render = render
+        self._numbered = 0
 
     def block(self, block: Block) -> dict[str, Any]:
         if isinstance(block, PictureBlock):
-            picture: dict[str, Any] = {
-                "type": "picture",
-                "kind": block.kind,
-                "picture": self._picture(block.box, block.words, block.kind),
-            }
-            picture["picture"]["width_em"] = round(block.box.width / self._body_size, 2)
-            if block.caption:
-                picture["caption"] = self._spans(block.caption)
-                picture["caption_above"] = block.caption_above
-            return picture
+            # In reading order, for the numbers.
+            above = self._spans(block.caption) if block.caption_above else []
+            picture = self._picture(block.box, block.words, block.kind)
+            picture["width_em"] = round(block.box.width / self._body_size, 2)
+            written: dict[str, Any] = {"type": "picture", "kind": block.kind, "picture": picture}
+            if caption := above or self._spans(block.caption):
+                written |= {"caption": caption, "caption_above": block.caption_above}
+            return written
         if isinstance(block, CodeBlock):
             lines = [[self._code_word(word) for word in line] for line in block.lines]
             return {"type": "code", "lines": lines} | _flags(boxed=block.boxed)
@@ -144,7 +145,7 @@ class PageJson:
             for index, (text, style, box) in enumerate(parts):
                 if span.drop_hyphen and index == len(parts) - 1:
                     text = text[:-1]
-                item: dict[str, Any] = {"text": text, "box": self._fractions(box)}
+                item = self._item(text, box)
                 item |= _flags(glued=span.glued or index > 0)
                 if style:
                     item["style"] = style
@@ -154,10 +155,7 @@ class PageJson:
         return result
 
     def _code_word(self, item: CodeWord) -> dict[str, Any]:
-        result: dict[str, Any] = {
-            "text": item.word.text,
-            "box": self._fractions(item.word.box),
-        }
+        result = self._item(item.word.text, item.word.box)
         if item.spaces:
             result["spaces"] = item.spaces
         return result
@@ -166,19 +164,19 @@ class PageJson:
         """None stands for a plain bullet, drawn or from a font only the PDF has."""
         if word is None or word.unreadable:
             return None
-        return {"text": word.text, "box": self._fractions(word.box)}
+        return self._item(word.text, word.box)
 
     def _picture(
         self, box: Box, words: list[Word], kind: PictureKind | Literal["inline"]
     ) -> dict[str, Any]:
         number, width, height = self._render(box, kind)
-        return {
-            "id": number,
-            "box": self._fractions(box),
-            "width": width,
-            "height": height,
-            "text": " ".join(w.text for w in words),
-        }
+        text = " ".join(w.text for w in words)
+        return {"id": number, "width": width, "height": height} | self._item(text, box)
+
+    def _item(self, text: str, box: Box) -> dict[str, Any]:
+        number = self._numbered
+        self._numbered += 1
+        return {"item": number, "text": text, "box": self._fractions(box)}
 
     def _fractions(self, box: Box) -> list[float]:
         return [

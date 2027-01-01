@@ -7,7 +7,7 @@
 import { BUSY_NOTE } from "./chat-selection.js";
 import { onReturn, unreachable } from "./connection.js";
 import { onReplyStatus, replyInProgress } from "./conversation.js";
-import { clearSelection } from "./phone.js";
+import { clearSelection, DOUBLE_TAP_MS } from "./phone.js";
 import { createTranslator, LANGUAGES, rememberedTarget, rememberTarget } from "./translate.js";
 
 // Dragging a handle fires selectionchange continuously: the selection is read once it
@@ -15,8 +15,6 @@ import { createTranslator, LANGUAGES, rememberedTarget, rememberTarget } from ".
 const SETTLE_MS = 250;
 // How long after a finger lifts off the bar its click may still come.
 const CLICK_WAIT_MS = 500;
-// A sheet opens under the finger: a tap this soon is the second of a double tap, not a choice.
-const DOUBLE_TAP_MS = 400;
 
 function createButton(label, className, onClick) {
   const button = document.createElement("button");
