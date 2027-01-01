@@ -13,8 +13,9 @@ import {
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { createChoiceMenu } from "./menu.js";
-import { createTranslateMenu, createTranslation, sentenceAround } from "./translate.js";
+import { createTranslateMenu, createTranslation } from "./translate.js";
 import { isMac } from "./layout.js";
+import { createTextLayerSource } from "./passage.js";
 import { isPhone } from "./phone.js";
 import { enablePinchZoom, fitWidthScale } from "./pinch.js";
 import { currentTheme, DARK_PAGE_COLORS } from "./theme.js";
@@ -98,13 +99,6 @@ function createPageSaver() {
   };
 }
 
-/** The element a DOM position is in: the node itself, or a text node's parent. */
-const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-
-/** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
-const cleanSelection = (text) =>
-  text.replace(/[ \t\u00a0]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
-
 /** The DOM position under a point: { node, offset } or null. */
 function caretAt(x, y) {
   if (document.caretPositionFromPoint) {
@@ -182,15 +176,15 @@ function fixGapSelection(container) {
  * chats), "Highlight" (which opens a color choice) and "Translate to" (a dropdown of
  * languages): shown on mouseup over the text layer while text is selected, hidden once
  * the selection clears or the reader clicks elsewhere.
+ * source.read() gives the selected passage (see passage.js).
  * getAddTargets() returns the "Add to" options, { label, value, title? }, default first; it
- * runs each time the popup opens. onAdd({ text, page }, value) gets the passage, the
- * page its selection starts on and the value of the target chosen;
- * onHighlight(range, color) the selection's range and the chosen color;
- * onTranslate({ text, range, rect, target }) the passage, its range, where the popup
- * hung and the target language code.
+ * runs each time the popup opens. onAdd(passage, value) gets the passage and the value of
+ * the target chosen; onHighlight(range, color) the selection's range and the chosen color;
+ * onTranslate(passage, { rect, target }) the passage, where the popup hung and the target
+ * language code.
  * Returns { hide() }.
  */
-function createSelectionPopup(container, getAddTargets, onAdd, onHighlight, onTranslate) {
+function createSelectionPopup(container, source, getAddTargets, onAdd, onHighlight, onTranslate) {
   const popup = document.createElement("div");
   popup.className = "selection-popup";
   popup.hidden = true;
@@ -238,30 +232,13 @@ function createSelectionPopup(container, getAddTargets, onAdd, onHighlight, onTr
     translateMenu.reset();
   }
 
-  /** The selection as { text, page, range } if it starts in the text layer and stays
-   * in the viewer, else null. */
-  function selectedPassage() {
-    const selection = document.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-    const range = selection.getRangeAt(0);
-    const start = elementOf(range.startContainer)?.closest(".textLayer");
-    // The end may fall in a margin or between pages: only text layers are selectable.
-    const end = elementOf(range.endContainer);
-    if (!start || !end || !container.contains(start) || !container.contains(end)) return null;
-    const page = Number.parseInt(start.closest(".page")?.dataset.pageNumber ?? "", 10);
-    const text = cleanSelection(selection.toString());
-    if (!text || !Number.isInteger(page)) return null;
-    return { text, page, range };
-  }
-
   function show() {
-    const found = selectedPassage();
+    const found = source.read();
     if (!found) {
       hide();
       return;
     }
-    // The range is cloned: the selection may be gone by the time a color is picked.
-    passage = { text: found.text, page: found.page, range: found.range.cloneRange() };
+    passage = found;
     // By where the selection ends: just below it, or above it if there is no room.
     const rects = found.range.getClientRects();
     selectionRect = rects.length ? rects[rects.length - 1] : found.range.getBoundingClientRect();
@@ -277,7 +254,7 @@ function createSelectionPopup(container, getAddTargets, onAdd, onHighlight, onTr
     const picked = passage;
     hide();
     document.getSelection()?.removeAllRanges();
-    if (picked) onAdd({ text: picked.text, page: picked.page }, target);
+    if (picked) onAdd(picked, target);
   }
 
   function highlight(color) {
@@ -291,7 +268,7 @@ function createSelectionPopup(container, getAddTargets, onAdd, onHighlight, onTr
     const picked = passage;
     const rect = selectionRect;
     hide();
-    if (picked) onTranslate({ text: picked.text, range: picked.range, rect, target });
+    if (picked) onTranslate(picked, { rect, target });
   }
 
   // The selection settles only after mouseup (a click inside it collapses it then).
@@ -305,7 +282,7 @@ function createSelectionPopup(container, getAddTargets, onAdd, onHighlight, onTr
     selectedSincePress = true;
     // While colors are shown the range is already copied; focusing the color input may
     // collapse the selection and must not close the popup under the reader.
-    if (!popup.hidden && picker.element.hidden && !selectedPassage()) hide();
+    if (!popup.hidden && picker.element.hidden && !source.read()) hide();
   });
   document.addEventListener("mousedown", (event) => {
     if (popup.contains(event.target)) return;
@@ -511,12 +488,13 @@ function createRegionCapture(stage, container, onError) {
 }
 
 /**
- * Wires the viewer to its DOM. onAddSelection({ text, page }, target) runs when the
+ * Wires the viewer to its DOM. onAddSelection(passage, target) runs when the
  * reader adds selected text to a chat, with the value of the one of getAddTargets()'s
  * options ({ label, value, title? }, the default first) that was chosen;
  * onPageChange(page) runs when the current page is known or changes.
- * Returns { open(bookId), close(), pageContext(), goToPage(page), currentPage, captureRegion(),
- * cancelCapture(), capturing }: pageContext()
+ * Returns { passages, open(bookId), close(), pageContext(), goToPage(page), currentPage,
+ * captureRegion(), cancelCapture(), capturing }: passages is the source of passages selected
+ * on the pages (see passage.js), for the phone's selection bar; pageContext()
  * resolves to { page, text } for the page the reader is on, or null while no book is
  * open; captureRegion() enters screenshot mode and resolves to { image, page }, or
  * null if it is cancelled or no book is open.
@@ -549,19 +527,27 @@ export function createViewer(elements) {
     fixGapSelection(container); // it is about dragging with a mouse
   }
   const highlights = createHighlights({ container, onError: (message) => showError(message) });
-  const translation = createTranslation({ container });
-  const selectionPopup = createSelectionPopup(
+  const passages = createTextLayerSource(container);
+  // A phone has the bar in selection-bar.js instead, where the system's menu isn't in the way.
+  const translation = isPhone ? null : createTranslation({ container });
+  const selectionPopup = isPhone ? null : createSelectionPopup(
     container,
+    passages,
     getAddTargets,
     onAddSelection,
     (range, color) => highlights.add(highlights.partsOf(range), color),
-    ({ text, range, rect, target }) => {
+    ({ text, context }, { rect, target }) => {
       if (openBookId === null) return;
-      translation.translate({
-        bookId: openBookId, text, rect, target, context: sentenceAround(range, text),
-      });
+      translation.translate({ bookId: openBookId, text, context, rect, target });
     },
   );
+
+  /** Closes the popup of the selection and the one with its translation. */
+  function hideSelectionPopups() {
+    selectionPopup?.hide();
+    translation?.hide();
+  }
+
   const regionCapture = createRegionCapture(stage, container, (message) =>
     showError(message),
   );
@@ -584,15 +570,19 @@ export function createViewer(elements) {
     errorBox.hidden = !message;
   }
 
-  /** Frees the canvases of pages far from the visible ones; scrolling back redraws them. */
+  /**
+   * Frees the canvases of pages far from the visible ones; scrolling back redraws them.
+   * Pages with selected text stay: dropping their text would take the selection with it.
+   */
   function dropDistantPages() {
     const { first, last } = pdfViewer._getVisiblePages();
     if (!first) return;
+    const selection = document.getSelection();
+    const isSelected = ({ div }) => !selection.isCollapsed && selection.containsNode(div, true);
     for (const pageView of pdfViewer._pages) {
       const distance = Math.max(first.id - pageView.id, pageView.id - last.id);
-      if (distance > PHONE_DRAWN_MARGIN && pageView.renderingState !== RenderingStates.INITIAL) {
-        pageView.destroy();
-      }
+      if (distance <= PHONE_DRAWN_MARGIN || pageView.renderingState === RenderingStates.INITIAL) continue;
+      if (!isSelected(pageView)) pageView.destroy();
     }
   }
 
@@ -672,8 +662,7 @@ export function createViewer(elements) {
     const findKey = modifier && !event.altKey && !event.shiftKey && event.code === "KeyF";
     if (findKey && openBookId !== null && !container.hidden) {
       event.preventDefault();
-      selectionPopup.hide();
-      translation.hide();
+      hideSelectionPopups();
       findBar.open();
     } else if (event.key === "Escape" && findBar.isOpen) {
       findBar.close();
@@ -730,8 +719,7 @@ export function createViewer(elements) {
   // Drops the open document, even if it is still loading.
   function unload() {
     readerOwnsPage = false;
-    selectionPopup.hide();
-    translation.hide();
+    hideSelectionPopups();
     highlights.clear();
     findBar.reset();
     regionCapture.cancel();
@@ -859,8 +847,7 @@ export function createViewer(elements) {
    * crops what pdf.js drew. */
   function captureRegion() {
     if (!pdfViewer.pdfDocument || container.hidden) return Promise.resolve(null);
-    selectionPopup.hide();
-    translation.hide();
+    hideSelectionPopups();
     showError(null);
     return regionCapture.start();
   }
@@ -881,6 +868,7 @@ export function createViewer(elements) {
   }
 
   return {
+    passages,
     open,
     close,
     setTheme,
