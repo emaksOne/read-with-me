@@ -4,7 +4,7 @@
 
 import { errorMessage } from "./api.js";
 import { confirmWith } from "./confirm.js";
-import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
+import { clearOnReturn, failure, onReturn } from "./connection.js";
 import { isPhone } from "./phone.js";
 
 /** fetch() that resolves to parsed JSON (null for 204) or throws an Error fit to show. */
@@ -15,9 +15,8 @@ async function request(url, options = {}) {
       ...options,
       headers: options.body ? { "Content-Type": "application/json" } : undefined,
     });
-  } catch {
-    lost();
-    throw new Error(unreachable());
+  } catch (error) {
+    throw new Error(failure(error));
   }
   if (!response.ok) {
     const error = new Error(await errorMessage(response));

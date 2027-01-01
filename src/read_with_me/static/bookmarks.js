@@ -5,7 +5,7 @@
 // navigates with the viewer's own go-to-page (onGoToPage).
 
 import { errorMessage } from "./api.js";
-import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
+import { clearOnReturn, failure, onReturn } from "./connection.js";
 
 const MAX_NAME_LENGTH = 60;
 
@@ -31,9 +31,8 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
   async function request(url, options) {
     try {
       return await fetch(url, options);
-    } catch {
-      showError(`Could not load or save the bookmarks: ${unreachable()}`);
-      lost();
+    } catch (error) {
+      showError(`Could not load or save the bookmarks: ${failure(error)}`);
       return null;
     }
   }

@@ -8,6 +8,10 @@
  */
 export const isPhone = document.documentElement.classList.contains("phone");
 
+// What opens appears under the finger: a tap this soon is the second of a double tap, not meant
+// for it.
+export const DOUBLE_TAP_MS = 400;
+
 // Less of the screen than this missing is a toolbar moving, not the keyboard (CSS px).
 const MIN_KEYBOARD_HEIGHT = 120;
 
@@ -66,6 +70,7 @@ export function createPhoneLayout({ shell, library, chat }) {
   const panes = { library, chat };
   const viewer = document.getElementById("viewer");
   let shown = null; // "library", "chat" or null for the book
+  let chatOpenedAt = -Infinity;
 
   const backdrop = document.createElement("div");
   backdrop.className = "sheet-backdrop";
@@ -76,6 +81,7 @@ export function createPhoneLayout({ shell, library, chat }) {
       document.activeElement.blur();
     }
     if (shown !== name) clearSelection(); // it is about to be covered
+    if (name === "chat" && shown !== "chat") chatOpenedAt = performance.now();
     shown = name;
     for (const [key, { pane, button }] of Object.entries(panes)) {
       const open = key === shown;
@@ -103,6 +109,12 @@ export function createPhoneLayout({ shell, library, chat }) {
     button.addEventListener("click", () => show(name));
   }
   backdrop.addEventListener("click", showBook);
+  const ignoreSecondTap = (event) => {
+    if (performance.now() - chatOpenedAt >= DOUBLE_TAP_MS) return;
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  for (const part of [backdrop, chat.pane]) part.addEventListener("click", ignoreSecondTap, true);
   for (const button of document.querySelectorAll(".pane-close")) {
     button.addEventListener("click", showBook);
   }

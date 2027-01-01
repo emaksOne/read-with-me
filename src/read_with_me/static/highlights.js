@@ -3,8 +3,9 @@
 // zoom. They live in their own layer between the page image and the text layer and
 // never touch the text, so selection, find and "Add to" work through them.
 
-import { lost, onReturn, unreachable } from "./connection.js";
+import { failure, gotNoAnswer, onReturn } from "./connection.js";
 import { isMac } from "./layout.js";
+import { cleanSelection } from "./passage.js";
 import { isPhone } from "./phone.js";
 
 export const PRESET_COLORS = [
@@ -130,9 +131,6 @@ export function placePopup(container, popup, rect, { keepInHeight = false } = {}
   popup.style.top = `${top + container.scrollTop}px`;
 }
 
-/** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
-const cleanText = (text) => text.replace(/[ \t ]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
-
 /** The boxes of a range's text (viewport coordinates), merged into one per line. */
 function lineBoxes(range, layer) {
   const boxes = [];
@@ -215,9 +213,8 @@ export function createHighlights({ container, onError }) {
       return response;
     } catch (error) {
       console.error(error);
-      if (error instanceof TypeError) {
-        lost();
-        onError(`The highlight could not be saved: ${unreachable()}`);
+      if (gotNoAnswer(error)) {
+        onError(`The highlight could not be saved: ${failure(error)}`);
       } else {
         onError("The highlight could not be saved. Please try again.");
       }
@@ -296,7 +293,7 @@ export function createHighlights({ container, onError }) {
           };
         })
         .filter((rect) => rect.w > 0 && rect.h > 0);
-      const text = cleanText(clipped.toString());
+      const text = cleanSelection(clipped.toString());
       const page = pageOf(pageDiv);
       if (rects.length && text && Number.isInteger(page)) parts.push({ page, rects, text });
     }
@@ -509,9 +506,8 @@ export function createHighlights({ container, onError }) {
         // The book stays readable without its highlights.
         console.error(error);
         if (current !== generation) return;
-        if (error instanceof TypeError) {
-          lost();
-          onError(`The highlights could not be loaded: ${unreachable()}`);
+        if (gotNoAnswer(error)) {
+          onError(`The highlights could not be loaded: ${failure(error)}`);
         } else {
           onError("Highlights could not be loaded.");
         }

@@ -16,15 +16,21 @@ import { sentenceAround } from "./translate.js";
 const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
 
 /** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
-const cleanSelection = (text) =>
+export const cleanSelection = (text) =>
   text.replace(/[ \t\u00a0]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
 
-/** The selected text and a copy of its range, or null if nothing is selected. */
-function currentSelection() {
+/** A copy of the selection's range, or null if nothing is selected. */
+function currentRange() {
   const selection = document.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-  const text = cleanSelection(selection.toString());
-  return text ? { text, range: selection.getRangeAt(0).cloneRange() } : null;
+  return selection.getRangeAt(0).cloneRange();
+}
+
+/** The selected text and a copy of its range, or null if no text is selected. */
+function currentSelection() {
+  const range = currentRange();
+  const text = range && cleanSelection(document.getSelection().toString());
+  return text ? { text, range } : null;
 }
 
 /** The source for the pdf.js text layers in the viewer's container. */
@@ -49,10 +55,8 @@ export function createTextLayerSource(container) {
 export function createTextModeSource(container) {
   return {
     read() {
-      const selection = document.getSelection();
-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-      const range = selection.getRangeAt(0).cloneRange();
-      if (!container.contains(range.commonAncestorContainer)) return null;
+      const range = currentRange();
+      if (!range || !container.contains(range.commonAncestorContainer)) return null;
       const found = selectedText(container, range);
       if (!found) return null;
       const { text, page } = found;
