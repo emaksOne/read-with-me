@@ -4,6 +4,7 @@ import argparse
 import copy
 import logging
 import os
+import socket
 import sys
 import threading
 import time
@@ -16,7 +17,7 @@ import uvicorn
 from fastapi import FastAPI
 from uvicorn.config import LOGGING_CONFIG
 
-from read_with_me.app import create_app
+from read_with_me.app import create_app, end_open_requests
 from read_with_me.config import Config, StartupError
 from read_with_me.pairing import Pairing
 from read_with_me.phone_network import (
@@ -29,8 +30,21 @@ from read_with_me.phone_network import (
 Serve = Callable[[FastAPI, Config], None]
 
 
+class _Server(uvicorn.Server):
+    """uvicorn, which waits for open requests before it tells the app to stop, so the app has
+    to end them first."""
+
+    def __init__(self, config: uvicorn.Config, app: FastAPI) -> None:
+        super().__init__(config)
+        self._app = app
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        await end_open_requests(self._app)
+        await super().shutdown(sockets)
+
+
 def make_server(app: FastAPI, config: Config) -> uvicorn.Server:
-    return uvicorn.Server(
+    return _Server(
         uvicorn.Config(
             app,
             host=config.bind_address,
@@ -38,7 +52,10 @@ def make_server(app: FastAPI, config: Config) -> uvicorn.Server:
             # The gate trusts the connection's address, so no header may replace it.
             proxy_headers=False,
             log_config=_log_config(),
-        )
+            # For a request that still doesn't end, such as a download to a phone that left.
+            timeout_graceful_shutdown=2,
+        ),
+        app,
     )
 
 

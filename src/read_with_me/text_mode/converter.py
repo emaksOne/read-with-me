@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import pypdfium2 as pdfium
 
+from read_with_me.storage import Rect
 from read_with_me.text_mode.blocks import build_blocks
 from read_with_me.text_mode.book_profile import SourceBook
 from read_with_me.text_mode.drawings import Drawings, take_bullets, without_backgrounds
@@ -41,7 +42,7 @@ log = logging.getLogger(__name__)
 
 # Raise it whenever a change to the rules or to the JSON should reach books that were
 # already converted.
-CONVERTER_VERSION = 1
+CONVERTER_VERSION = 2
 
 
 class WordCheckError(Exception):
@@ -55,6 +56,8 @@ class ConvertedPage:
 
 
 class Converter:
+    version = CONVERTER_VERSION
+
     def __init__(self, pdf_path: Path, text_path: Path) -> None:
         """Raises PdfiumError if the PDF can't be opened."""
         self._pdf = pdfium.PdfDocument(pdf_path)
@@ -111,17 +114,14 @@ class Converter:
             )
         return blocks, metrics.size
 
-    def picture(
-        self, number: int, fractions: tuple[float, float, float, float], purpose: Purpose
-    ) -> bytes:
-        """A region of the page, given as x, y, width and height in fractions of it."""
+    def picture(self, number: int, region: Rect, purpose: Purpose) -> bytes:
         make: dict[Purpose, Callable[[Any, Box], bytes]] = {
             "zoom": zoom_picture,
             "chat": chat_picture,
         }
         with closing(self._pdf[number - 1]) as page:
             width, height = page.get_size()
-            x, y, w, h = fractions
+            x, y, w, h = region
             box = Box(x * width, y * height, (x + w) * width, (y + h) * height)
             return make[purpose](page, box.intersection(Box(0, 0, width, height)))
 
@@ -138,7 +138,7 @@ class Converter:
             writer = PageJson(width, height, body_size, render)
             content = {
                 "page": number,
-                "version": CONVERTER_VERSION,
+                "version": self.version,
                 "width": round(width, 2),
                 "height": round(height, 2),
                 "blocks": [writer.block(block) for block in blocks],

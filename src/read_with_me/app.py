@@ -34,6 +34,13 @@ from read_with_me.translate_api import router as translate_router
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+async def end_open_requests(app: FastAPI) -> None:
+    """Ends what a request may be waiting on for long, when the app is quitting: pages being
+    converted, and the reply in progress, which is saved as stopped."""
+    await asyncio.to_thread(app.state.text_mode.stop)
+    await app.state.chat_service.stop()
+
+
 def create_app(
     config: Config,
     provider: ChatProvider | None = None,
@@ -80,10 +87,8 @@ def create_app(
             async with awake.running(reply_in_progress) if awake else nullcontext():
                 yield
         finally:
-            await asyncio.to_thread(text_mode.stop)
+            await end_open_requests(app)
             await backfill_task
-            # A reply still running at shutdown is saved as stopped before storage closes.
-            await chat_service.stop()
             storage.close()
 
     app = FastAPI(title="Read With Me", lifespan=lifespan)

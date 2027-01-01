@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from read_with_me.storage import Book, Highlight, Storage
-from read_with_me.text_mode.converter import CONVERTER_VERSION
 from read_with_me.text_mode.highlight_items import highlighted_items
 from read_with_me.text_mode.service import BookDeletedError, PageUnavailableError, TextMode
 
@@ -79,8 +78,7 @@ async def get_highlights(
     highlights: Annotated[list[Highlight], Depends(_page_highlights)],
 ) -> dict[str, Any]:
     """The highlights of the page, oldest first, on the words and pictures of its JSON (see
-    `highlighted_items`), which are numbered from 0 in reading order: a list item's marker
-    goes before its text, a caption before or after its picture as caption_above says.
+    `highlighted_items`), by the numbers they have there as "item".
 
     version is that of the JSON they are for, or null without any highlights."""
     if not highlights:
@@ -115,7 +113,7 @@ async def get_picture(
         raise _unavailable() from None
     if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Picture not found.")
-    forever = v == CONVERTER_VERSION
+    forever = v == _text_mode(request).version
     return Response(
         data,
         media_type="image/png" if size == "chat" else "image/webp",

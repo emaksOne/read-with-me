@@ -1,7 +1,6 @@
 """Highlights in text mode over HTTP: which words and pictures a highlight made on the
 PDF page falls on."""
 
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -33,24 +32,22 @@ def get_highlights(client: TestClient, book_id: int, page: int = 1) -> Any:
 
 
 def items_of(page: Any) -> list[Any]:
-    """The page's words and pictures in the order in which the phone builds them."""
+    """The page's words and pictures by their numbers, which must leave none out."""
+    found: dict[int, Any] = {}
 
-    def spans(items: list[Any]) -> Iterator[Any]:
-        for item in items:
-            yield item.get("picture", item)
+    def look_in(value: Any) -> None:
+        if isinstance(value, dict):
+            if "item" in value:
+                assert value["item"] not in found
+                found[value["item"]] = value
+            for inner in value.values():
+                look_in(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                look_in(inner)
 
-    found: list[Any] = []
-    for block in page["blocks"]:
-        if block["type"] == "code":
-            found += [word for words in block["lines"] for word in words]
-        elif block["type"] == "picture":
-            caption = list(spans(block.get("caption", [])))
-            above = block.get("caption_above")
-            found += [*caption, block["picture"]] if above else [block["picture"], *caption]
-        else:
-            found += [block["marker"]] if block.get("marker") else []
-            found += spans(block["spans"])
-    return found
+    look_in(page["blocks"])
+    return [found[number] for number in range(len(found))]
 
 
 def highlighted(client: TestClient, book_id: int, page: int = 1) -> list[tuple[str, list[str]]]:
@@ -60,6 +57,31 @@ def highlighted(client: TestClient, book_id: int, page: int = 1) -> list[tuple[s
         (mark["color"], [" ".join(i["text"] for i in items[a : b + 1]) for a, b in mark["runs"]])
         for mark in get_highlights(client, book_id, page)["highlights"]
     ]
+
+
+def test_words_and_pictures_are_numbered_in_reading_order(client: TestClient) -> None:
+    page = prose_page(["See the steps and the table."])
+    page.lines(LEFT, 140, ["1. Collect data"])
+    page.rectangle(LEFT, 160, 468, 40, grey=0.95)
+    page.lines(LEFT + 8, 176, ["if x:", "    go()"], font="Courier", size=10, pitch=14)
+    page.text(LEFT, 230, "Table 1: Speed", size=9)
+    for row in range(3):
+        for column in range(3):
+            page.rectangle(LEFT + column * 156, 240 + row * 20, 156, 20)
+            page.text(80 + column * 156, 254 + row * 20, f"{row}{column}", size=9)
+    page.rectangle(150, 340, 100, 80).rectangle(350, 340, 100, 80).line(250, 380, 350, 380)
+    page.text(170, 384, "Encoder", size=9).text(200, 440, "Figure 1: A model", size=9)
+    book_id = upload(client, [page])
+
+    items = items_of(get_page(client, book_id))
+
+    assert [item["text"] for item in items] == [
+        "See", "the", "steps", "and", "the", "table.",
+        "1.", "Collect", "data",
+        "if", "x:", "go()",
+        "Table", "1:", "Speed", "00 01 02 10 11 12 20 21 22",
+        "Encoder", "Figure", "1:", "A", "model",
+    ]  # fmt: skip
 
 
 def test_a_highlight_is_on_its_words_also_across_lines(client: TestClient) -> None:

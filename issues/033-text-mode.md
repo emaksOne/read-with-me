@@ -63,20 +63,23 @@ The conversion, its storage and the API are in place: `text_mode/` and `text_mod
 {page, version, width, height (points), blocks: [
   {type: "heading", level: 1-3, spans}
   {type: "paragraph", indented?, small?, spans}
-  {type: "list_item", level: 0.., marker: {text, box} or null for a plain bullet, spans}
-  {type: "code", lines: [[{text, box, spaces?}]]}     an empty line is []
+  {type: "list_item", level: 0.., marker: {item, text, box} or null for a plain bullet, spans}
+  {type: "code", lines: [[{item, text, box, spaces?}]]}     an empty line is []
   {type: "picture", kind, picture, caption?: spans, caption_above?}
 ]}
 kind: figure | table | formula | unsure | page (the whole page, when it couldn't be converted)
-span: {text, box, glued?, style?, script?: "sub" | "sup"}  or  {picture, glued?} inside a line
-picture: {id, box, width, height (pixels), text, width_em}   inside a line: height_em, drop_em
+span: {item, text, box, glued?, style?, script?: "sub" | "sup"}  or  {picture, glued?} inside a line
+picture: {item, id, box, width, height (pixels), text, width_em}   inside a line: height_em, drop_em
 ```
 
+- `item` numbers the page's words and pictures in reading order, from 0. The converter is the only one that counts: highlights (035) refer to these numbers, and the phone uses them as they are.
 - Put a space before every span that isn't `glued`. `style` is any of the letters `b`, `i`, `c` (code). `spaces` come before the word. Flags that are false are left out; text blocks and code may be `boxed` (a panel or a callout).
 - `box` is `[x, y, width, height]` in fractions of the page, like highlights. Words in a picture have no boxes of their own: 035 draws over the picture.
 - `width_em` is the picture's width on paper, measured in body text. `drop_em` is how far an inline picture reaches below the baseline.
 
 **`GET .../pages/{page}/pictures/{picture_id}?v={version}&size=`** `screen` (default, WebP with the announced pixels), `zoom` (sharp WebP for full screen), `chat` (PNG within the screenshot limits, for 034). With `v`, the browser keeps it.
+
+**A page that hangs** is given up after 5 seconds (15 for a book's first page, which reads the whole book) and shown as a picture; the pages behind it wait no longer than that. Quitting the app doesn't wait for it.
 
 **Checked** on all 1,110 pages of books 2, 6, 7, 9 and 12: no crash, no word lost or repeated, no page shown whole. The blocks equal the prototype's except for spaces beside punctuation in inline formulas on 17 pages, which is the one known failure of 028 fixed here (a few remain, such as before a colon). The other failures listed in 028 remain. `pypdfium2` and `pillow` bundle only permissively licensed libraries.
 
@@ -85,7 +88,7 @@ picture: {id, box, width, height (pixels), text, width_em}   inside a line: heig
 - `book-view.js`: the open book. It keeps the page, the bar and the switch, and asks the view showing now. Its header says what a view is; `viewer.js` (original pages, loads pdf.js) and `text-mode.js` are the two.
 - `text-mode.js` loads pages and says what went wrong with them; `page-window.js` keeps only the pages near the screen and holds the reader's place; `text-blocks.js` turns a page's JSON into elements and a selection into clean text; `picture-view.js` is the full-screen picture.
 - **For 034**: `picture-view.js` has `actions`, an empty element under the picture that takes no room until it has a button, and `picture`, what is open: `{bookId, page, id, box, label, text, chatUrl, …}`. `chatUrl` is the PNG for the screenshot endpoint. `createTextView()` in `text-mode.js` creates the view: add the button there, with a callback passed in the `text` options in `app.js`.
-- `text-highlights.js` (035) colours each page as it is built, before it is measured. It uses the `items` of `buildBlocks()`: all words and pictures in reading order, `{element, box, kind}`. Nothing may change a page's height afterwards.
+- `text-highlights.js` (035) colours each page as it is built, before it is measured. It uses the `items` of `buildBlocks()`: all words and pictures at their `item` number, `{element, box, kind}`. Nothing may change a page's height afterwards.
 - Selected text leaves out page markers, drawn bullets and the words in large pictures. Code keeps its lines and indentation.
 
 ## Acceptance criteria

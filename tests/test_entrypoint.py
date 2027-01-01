@@ -3,7 +3,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,10 +18,13 @@ from read_with_me.keep_awake import KeepAwake
 from read_with_me.pairing import Pairing
 from read_with_me.phone_network import PhoneNetwork
 from read_with_me.provider import Done, TextDelta
+from read_with_me.text_mode.converter import CONVERTER_VERSION
 from tests.clients import MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
 from tests.fake_provider import FakeProvider, Pause
 from tests.fake_sleep import RecordingSleepBlocker
-from tests.pdf_fixtures import text_pdf
+from tests.pdf_fixtures import drawn_pdf, text_pdf
+from tests.test_text_mode import PROSE, prose_page
+from tests.test_text_mode_conversion import Script, wait_until
 
 
 class RecordingServe:
@@ -220,13 +223,24 @@ def test_secret_is_readable_only_by_the_user(serve: RecordingServe, base_env: di
 
 
 @contextmanager
-def running(app: FastAPI, config: Config) -> Iterator[str]:
-    """The app behind the real server on a free port, listening on the Mac only."""
+def running(
+    app: FastAPI, config: Config, quit_when: threading.Event | None = None
+) -> Iterator[str]:
+    """The app behind the real server on a free port, listening on the Mac only. It quits
+    after the block, or as soon as quit_when is set."""
     server = make_server(app, config)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]})
         thread.start()
+
+        def quit_early() -> None:
+            assert quit_when
+            quit_when.wait()
+            server.should_exit = True
+
+        if quit_when:
+            threading.Thread(target=quit_early, daemon=True).start()
         try:
             while not server.started:
                 assert thread.is_alive()
@@ -267,6 +281,70 @@ def test_server_keeps_the_secret_out_of_its_logs_and_ignores_proxy_headers(
     assert "GET /api/books" in logged
     assert secret[:-4] not in logged
     assert encoded[:30] not in logged
+
+
+def test_quitting_does_not_wait_for_a_page_that_hangs(
+    config: Config, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    script = Script(tmp_path / "script")
+    script.hang_on(1)
+    config = replace(config, phone=NETWORK)
+    blocker = RecordingSleepBlocker()
+    app = create_app(
+        config,
+        provider=FakeProvider(),
+        keep_awake=KeepAwake(blocker),
+        page_worker=script.worker(CONVERTER_VERSION),
+    )
+
+    def ask_for_the_page(url: str) -> None:
+        with suppress(httpx2.HTTPError):
+            httpx2.get(url, timeout=60)
+
+    with running(app, config) as url:
+        files = {"file": ("a.pdf", drawn_pdf([prose_page(PROSE)]), "application/pdf")}
+        book = httpx2.post(f"{url}/api/books", files=files).json()
+        page = f"{url}/api/books/{book['id']}/text-mode/pages/1"
+        reader = threading.Thread(target=ask_for_the_page, args=(page,))
+        reader.start()
+        wait_until(lambda: script.started == [1])
+        assert blocker.holding
+        quitting = time.monotonic()
+
+    assert time.monotonic() - quitting < 4
+    assert not blocker.holding
+    reader.join()
+    assert "Traceback" not in "".join(capfd.readouterr())
+
+
+def test_quitting_stops_a_reply_and_keeps_its_text(config: Config) -> None:
+    provider = FakeProvider()
+    provider.will_reply(TextDelta("Half an"), Pause(30), TextDelta(" answer"), Done())
+    app = create_app(config, provider=provider)
+    events: list[str] = []
+    quit_now = threading.Event()
+
+    def read_the_reply(response: httpx2.Response) -> None:
+        events.extend(response.iter_text())
+
+    with running(app, config, quit_now) as url, httpx2.Client(base_url=url) as mac:
+        files = {"file": ("a.pdf", text_pdf(["text"]), "application/pdf")}
+        book = mac.post("/api/books", files=files).json()
+        chat = mac.post(f"/api/books/{book['id']}/chats").json()
+        body = {"content": "Hi", "current_page": 1}
+        with mac.stream("POST", f"/api/chats/{chat['id']}/messages", json=body) as response:
+            reader = threading.Thread(target=read_the_reply, args=(response,))
+            reader.start()
+            wait_until(lambda: any("Half an" in event for event in events))
+            quitting = time.monotonic()
+            quit_now.set()
+            reader.join()
+    assert time.monotonic() - quitting < 4
+    assert "event: stopped" in events[-1]
+
+    with mac_client(create_app(config, provider=provider)) as restarted:
+        *_, reply = restarted.get(f"/api/chats/{chat['id']}/messages").json()
+        assert (reply["status"], reply["content"]) == ("stopped", "Half an")
 
 
 def test_replies_stream_through_the_gate_as_they_are_written(config: Config) -> None:
