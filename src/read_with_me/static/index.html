@@ -68,9 +68,9 @@
               <span id="page-count" class="page-count"></span>
             </span>
             <span class="zoom" role="group" aria-label="Zoom">
-              <button id="zoom-out" class="button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+              <button id="zoom-out" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
               <span id="zoom-level" class="zoom-level" aria-live="polite"></span>
-              <button id="zoom-in" class="button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+              <button id="zoom-in" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
               <button id="fit-width" class="button" type="button">Fit width</button>
             </span>
             <button id="text-size" class="icon-button text-size-button phone-only" type="button" aria-label="Text size"
@@ -158,8 +158,12 @@
                       aria-describedby="composer-hint"></textarea>
             <div class="composer-actions">
               <span id="composer-hint" class="composer-hint">Enter to send, Shift+Enter for a new line</span>
-              <button id="composer-send" class="button primary" type="submit">Send</button>
-              <button id="composer-stop" class="button" type="button" hidden>Stop</button>
+              <button id="composer-send" class="round-button" type="submit" aria-label="Send" title="Send">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.8 7.2 8 3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button id="composer-stop" class="round-button stop" type="button" aria-label="Stop" title="Stop" hidden>
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor"/></svg>
+              </button>
             </div>
           </form>
         </section>
@@ -181,8 +185,12 @@
                     aria-describedby="thread-hint"></textarea>
           <div class="composer-actions">
             <span id="thread-hint" class="composer-hint">Sent alone, the passage is explained</span>
-            <button id="thread-send" class="button primary" type="submit">Send</button>
-            <button id="thread-stop" class="button" type="button" hidden>Stop</button>
+            <button id="thread-send" class="round-button" type="submit" aria-label="Send" title="Send">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.8 7.2 8 3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="thread-stop" class="round-button stop" type="button" aria-label="Stop" title="Stop" hidden>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor"/></svg>
+            </button>
           </div>
         </form>
       </section>

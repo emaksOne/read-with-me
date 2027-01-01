@@ -8,6 +8,17 @@
   --bookmark: #1e9e4a;
   --error: #c4291c;
   --notice: #8a5a00;
+  /* Shapes: buttons, tabs and one-line fields; rows and boxes inside a card; popups, dialogs,
+     the composer and messages; thumbnails and inline code. */
+  --radius-pill: 999px;
+  --radius-control: 12px;
+  --radius-card: 18px;
+  --radius-small: 6px;
+  /* Fills laid over whatever is below, so they work on any color and in both themes. */
+  --fill-hover: color-mix(in srgb, var(--fg) 8%, transparent);
+  --fill-press: color-mix(in srgb, var(--fg) 16%, transparent);
+  --fill-current: color-mix(in srgb, var(--fg) 12%, transparent);
+  --shadow-popup: 0 8px 28px rgb(0 0 0 / 0.2);
   --library-width: 260px;
   --chat-width: 380px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -32,6 +43,30 @@
 }
 
 * { box-sizing: border-box; }
+
+/* Hover and press, the same for everything that can be clicked: a fill over its own color.
+   Not for a tap, which would leave the button hovered. */
+@media (hover: hover) {
+  :is(.button, .icon-button, .round-button, .book, .book-delete, .menu-item, .menu-row,
+      .menu-choice, .chat-tab, .chat-tab-delete, .thread-menu-button, .thread-menu-entry,
+      .thread-menu-delete, .artifact-remove, .bookmark-create, .bookmark-current, .bookmark-row,
+      .bookmark-more, .bookmark-menu-item):hover:not(:disabled, .bookmark-default) {
+    background-image: linear-gradient(var(--fill-hover) 0 0);
+  }
+}
+:is(.button, .icon-button, .round-button, .book, .book-delete, .menu-item, .menu-choice,
+    .chat-tab-label, .chat-tab-delete, .thread-menu-button, .thread-menu-pick, .thread-menu-delete,
+    .artifact-remove, .bookmark-create, .bookmark-current, .bookmark-jump, .bookmark-more,
+    .bookmark-menu-item):active:not(:disabled, .bookmark-default) {
+  background-image: linear-gradient(var(--fill-press) 0 0);
+}
+
+:is(button, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Inside something that scrolls or clips, the outline would be cut off. */
+:is(.book, .menu-item, .chat-tab-label, .chat-tab-input, .thread-menu-pick, .thread-menu-delete,
+    .artifact-remove, .bookmark-jump, .bookmark-more, .bookmark-menu-item):focus-visible {
+  outline-offset: -2px;
+}
 
 /* `hidden` must win over any display rule (e.g. .pane-header's flex). */
 [hidden] { display: none !important; }
@@ -100,11 +135,8 @@ body { display: flex; flex-direction: column; }
 
 .pane-header h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fg-muted);
 }
 
 .pane-body {
@@ -121,17 +153,20 @@ body { display: flex; flex-direction: column; }
 .empty { color: var(--fg-muted); margin: 0; }
 
 .button {
+  min-height: 32px;
   font: inherit;
   font-size: 13px;
-  padding: 4px 10px;
+  padding: 5px 14px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
+  white-space: nowrap;
   cursor: pointer;
 }
-.button:hover:not(:disabled) { border-color: var(--accent); }
-.button:disabled { opacity: 0.5; cursor: default; }
+:is(.button, .icon-button, .round-button):disabled { opacity: 0.4; cursor: default; }
+.button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+.button.danger { background: var(--error); border-color: transparent; color: #fff; }
 
 .library, .chat { position: relative; }
 
@@ -159,20 +194,38 @@ body.resizing .viewer-container { pointer-events: none; }
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 50%;
   background: none;
   color: var(--fg-muted);
   cursor: pointer;
 }
-.icon-button:hover { background: var(--border); color: var(--fg); }
-.icon-button.active { color: var(--fg); }
+.icon-button:is(:hover, .active) { color: var(--fg); }
+/* Send and Stop: a filled circle with an icon. */
+.round-button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+.round-button.stop { background: var(--fg); color: var(--bg); }
+/* A fill of the text color would not show on it. */
+.round-button.stop:is(:hover, :active):not(:disabled) { background: color-mix(in srgb, var(--fg) 80%, var(--bg)); }
+
 .theme-toggle .icon-moon, .theme-toggle[data-theme="dark"] .icon-sun { display: none; }
 .theme-toggle[data-theme="dark"] .icon-moon { display: block; }
 
+.book-item + .book-item { margin-top: 2px; }
 .book-list {
   list-style: none;
   margin: 0;
@@ -184,35 +237,31 @@ body.resizing .viewer-container { pointer-events: none; }
   flex-direction: column;
   gap: 2px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.book:hover { background: var(--border); }
-.book.open {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
+.book.open { background-color: var(--fill-current); }
 
 .book-item {
   position: relative;
 }
-.book-item .book { padding-right: 32px; }
+.book-item .book { padding-right: 36px; }
 
 .book-delete {
   position: absolute;
-  top: 6px;
+  top: 5px;
   right: 6px;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 50%;
   background: none;
   color: var(--fg-muted);
   font: inherit;
@@ -225,7 +274,7 @@ body.resizing .viewer-container { pointer-events: none; }
 .book-delete:focus-visible { opacity: 1; }
 /* No hover on touch screens: keep the action visible. */
 @media (hover: none) { .book-delete { opacity: 1; } }
-.book-delete:hover { color: var(--error); background: var(--bg); }
+.book-delete:hover { color: var(--error); }
 
 .book-title {
   max-width: 100%;
@@ -253,7 +302,7 @@ body.resizing .viewer-container { pointer-events: none; }
   inset: 8px;
   place-items: center;
   border: 2px dashed var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--bg-pane) 85%, transparent);
   color: var(--accent);
   font-weight: 600;
@@ -292,14 +341,15 @@ body.resizing .viewer-container { pointer-events: none; }
 
 .page-input {
   width: 4.5em;
+  min-height: 32px;
   font: inherit;
   font-size: 13px;
-  padding: 3px 6px;
+  padding: 3px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
-  text-align: right;
+  text-align: center;
 }
 .page-count, .zoom-level {
   color: var(--fg-muted);
@@ -307,6 +357,8 @@ body.resizing .viewer-container { pointer-events: none; }
   font-variant-numeric: tabular-nums;
 }
 .zoom-level { min-width: 3.5em; text-align: center; }
+.zoom { gap: 2px; }
+.zoom .icon-button { font-size: 18px; line-height: 1; }
 
 .viewer-stage {
   position: relative;
@@ -334,21 +386,22 @@ body.resizing .viewer-container { pointer-events: none; }
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 4px 4px 6px;
+  padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  box-shadow: var(--shadow-popup);
 }
 .find-bar[hidden] { display: none; }
 .find-input {
   width: 14em;
   font: inherit;
   font-size: 13px;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
+  min-height: 32px;
+  padding: 3px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--fill-hover);
   color: var(--fg);
 }
 .find-input.not-found { border-color: var(--error); }
@@ -361,31 +414,30 @@ body.resizing .viewer-container { pointer-events: none; }
   text-align: center;
   white-space: nowrap;
 }
-.find-bar .icon-button:disabled { opacity: 0.4; cursor: default; background: none; }
 
 /* The actions next to a text selection: "Add to", "Highlight", "Translate to"… */
 .selection-popup,
 .highlight-popup {
   position: absolute;
   z-index: 10;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  box-shadow: var(--shadow-popup);
 }
 .selection-popup {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  padding: 4px;
-  min-width: 150px;
+  padding: 6px;
+  min-width: 170px;
 }
 .selection-actions,
 .menu-list { display: flex; flex-direction: column; gap: 2px; }
 .menu-item {
   display: block;
   width: 100%;
-  padding: 6px 10px;
+  padding: 7px 12px;
   background: none;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--fg);
   font: inherit;
   font-size: 14px;
@@ -393,17 +445,15 @@ body.resizing .viewer-container { pointer-events: none; }
   white-space: nowrap;
   cursor: pointer;
 }
-.menu-item:hover { background: rgb(127 127 127 / 0.15); }
-.menu-row { display: flex; align-items: center; border-radius: 4px; }
-.menu-row:hover { background: rgb(127 127 127 / 0.15); }
+.menu-row { display: flex; align-items: center; border-radius: var(--radius-control); }
 .menu-row .menu-item { width: auto; flex: 0 0 auto; padding-right: 4px; }
-.menu-row .menu-item:hover { background: none; color: inherit; }
+.menu-row .menu-item:hover:not(:active) { background: none; } /* the row has the fill */
 .menu-choice {
   margin: 0 4px 0 2px;
-  padding: 3px 8px;
+  padding: 3px 10px;
   background: var(--accent);
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   color: #fff;
   font: inherit;
   font-size: 13px;
@@ -414,9 +464,7 @@ body.resizing .viewer-container { pointer-events: none; }
 .menu-list {
   max-width: 240px;
   max-height: min(220px, 35vh);
-  margin-left: 6px;
-  padding-left: 10px;
-  border-left: 2px solid var(--border);
+  padding-left: 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -429,31 +477,26 @@ body.resizing .viewer-container { pointer-events: none; }
   z-index: 10;
   box-sizing: border-box;
   max-width: min(360px, 90%);
-  padding: 10px 12px;
+  padding: 12px 16px;
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popup);
   font-size: 14px;
   line-height: 1.4;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.translate-label { color: var(--fg-muted); font-size: 11px; text-transform: uppercase; }
+.translate-label { color: var(--fg-muted); font-size: 12px; font-weight: 600; }
 .translate-label:not(:first-child) { margin-top: 6px; }
 .translate-text { white-space: pre-wrap; user-select: text; }
 .translate-sentence { color: var(--fg-muted); font-style: italic; user-select: text; }
 .translate-status { color: var(--fg-muted); }
 .translate-error { color: var(--error); }
 .translate-popup .button { align-self: flex-start; }
-.highlight-popup {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px;
-}
+.highlight-popup { padding: 10px; }
 
 .color-picker { display: flex; align-items: center; gap: 8px; }
 .color-swatches { display: flex; gap: 6px; }
@@ -468,7 +511,8 @@ body.resizing .viewer-container { pointer-events: none; }
   overflow: hidden;
 }
 .color-swatch:hover,
-.color-custom:hover { border-color: var(--accent); }
+.color-custom:hover { box-shadow: 0 0 0 3px var(--fill-hover); }
+.color-custom:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .color-swatch[aria-pressed="true"] { border-color: var(--fg); }
 /* A rainbow circle; the native input is invisible on top of it and still opens the picker. */
 .color-custom {
@@ -538,8 +582,8 @@ body.resizing .viewer-container { pointer-events: none; }
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
-  padding: 4px 10px;
-  border-radius: 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
   background: rgb(0 0 0 / 0.7);
   color: #fff;
   font-size: 12px;
@@ -566,7 +610,7 @@ body.resizing .viewer-container { pointer-events: none; }
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 8px 0 12px;
+  padding: 6px 8px 6px 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -585,21 +629,16 @@ body.resizing .viewer-container { pointer-events: none; }
   align-items: center;
   flex-shrink: 0;
   max-width: 180px;
-  margin-bottom: -1px; /* the active tab's border covers the bar's */
-  border: 1px solid transparent;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius-pill);
 }
-.chat-tab:hover { background: var(--border); }
-.chat-tab.active {
-  background: var(--bg);
-  border-color: var(--border);
-  border-bottom-color: var(--bg);
-}
+.chat-tab.active { background-color: var(--fill-current); }
 
 .chat-tab-label {
   min-width: 0;
-  padding: 6px 4px 6px 10px;
+  min-height: 32px;
+  padding: 6px 4px 6px 14px;
   border: 0;
+  border-radius: inherit;
   background: none;
   color: var(--fg-muted);
   font: inherit;
@@ -614,9 +653,9 @@ body.resizing .viewer-container { pointer-events: none; }
 .chat-tab-input {
   width: 140px;
   margin: 3px 4px 3px 6px;
-  padding: 2px 4px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
   font: inherit;
@@ -625,12 +664,12 @@ body.resizing .viewer-container { pointer-events: none; }
 
 .chat-tab-delete {
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   margin-right: 4px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 50%;
   background: none;
   color: var(--fg-muted);
   font: inherit;
@@ -643,7 +682,7 @@ body.resizing .viewer-container { pointer-events: none; }
 .chat-tab.active .chat-tab-delete,
 .chat-tab-delete:focus-visible { opacity: 1; }
 @media (hover: none) { .chat-tab-delete { opacity: 1; } }
-.chat-tab-delete:hover { color: var(--error); background: var(--bg-pane); }
+.chat-tab-delete:hover { color: var(--error); }
 
 /* The Threads dropdown, below the chat tabs once the chat has a quick question thread. */
 .thread-bar {
@@ -661,15 +700,15 @@ body.resizing .viewer-container { pointer-events: none; }
   gap: 4px;
   max-width: 100%;
   min-width: 0;
-  padding: 3px 8px;
+  min-height: 30px;
+  padding: 3px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
   font: inherit;
   cursor: pointer;
 }
-.thread-menu-button:hover { border-color: var(--accent); }
 .thread-menu-button::after { content: "▾"; color: var(--fg-muted); }
 .thread-menu-button[aria-expanded="true"]::after { content: "▴"; }
 .thread-menu-label { color: var(--fg-muted); flex: none; }
@@ -683,21 +722,23 @@ body.resizing .viewer-container { pointer-events: none; }
   max-height: 50vh;
   overflow-y: auto;
   margin: 0;
-  padding: 4px;
+  padding: 6px;
   list-style: none;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popup);
 }
-.thread-menu-entry { display: flex; align-items: center; border-radius: 4px; }
-.thread-menu-entry:hover { background: rgb(127 127 127 / 0.15); }
-.thread-menu-entry.current .thread-menu-pick { color: var(--accent); font-weight: 600; }
+.thread-menu-entry { display: flex; align-items: center; border-radius: var(--radius-control); }
+.thread-menu-entry + .thread-menu-entry { margin-top: 2px; }
+.thread-menu-entry.current { background-color: var(--fill-current); }
+.thread-menu-entry.current .thread-menu-pick { font-weight: 600; }
 .thread-menu-pick {
   flex: 1;
   min-width: 0;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border: 0;
+  border-radius: inherit;
   background: none;
   color: var(--fg);
   font: inherit;
@@ -710,21 +751,23 @@ body.resizing .viewer-container { pointer-events: none; }
 .thread-menu-delete {
   flex: none;
   margin-right: 4px;
-  padding: 2px 6px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 50%;
   background: none;
   color: var(--fg-muted);
   font: inherit;
   cursor: pointer;
 }
-.thread-menu-delete:hover { color: var(--error); background: var(--bg-pane); }
+.thread-menu-delete:hover { color: var(--error); }
 .thread-error { margin: 0; font-size: 12px; }
 
 /* A quick question thread, floating over the chat panel. Resizable, not draggable. */
 .thread-popup {
   position: absolute;
-  top: 112px;
+  top: 136px;
   left: 12px;
   z-index: 8;
   box-sizing: border-box;
@@ -736,14 +779,14 @@ body.resizing .viewer-container { pointer-events: none; }
   min-width: 240px;
   min-height: 220px;
   max-width: calc(100% - 24px);
-  max-height: calc(100% - 124px);
+  max-height: calc(100% - 148px);
   padding: 10px 12px 12px;
   overflow: hidden;
   resize: both;
   background: var(--bg-pane);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popup);
 }
 .thread-popup-header { display: flex; align-items: center; gap: 8px; }
 .thread-popup-title {
@@ -766,7 +809,7 @@ body.resizing .viewer-container { pointer-events: none; }
   font-size: 12px;
   white-space: normal;
 }
-.selection-popup .menu-item:disabled { color: var(--fg-muted); cursor: default; background: none; }
+.selection-popup .menu-item:disabled { color: var(--fg-muted); cursor: default; }
 .chat .selection-popup,
 .chat .translate-popup { z-index: 14; }
 
@@ -794,7 +837,7 @@ body.resizing .viewer-container { pointer-events: none; }
 .messages {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 18px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -802,22 +845,18 @@ body.resizing .viewer-container { pointer-events: none; }
 
 .message {
   max-width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 .message-user {
   align-self: flex-end;
   max-width: 85%;
+  padding: 8px 14px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--accent) 14%, var(--bg));
 }
-.message-assistant {
-  align-self: stretch;
-  background: var(--bg);
-  border: 1px solid var(--border);
-}
+.message-assistant { align-self: stretch; }
 .message-assistant.streaming .message-text:empty::after { content: "…"; color: var(--fg-muted); }
 
 /* A rendered assistant reply. Code and math scroll sideways on their own rather than
@@ -847,17 +886,17 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 .markdown :not(pre) > code {
   padding: 0.1em 0.3em;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-radius: var(--radius-small);
+  background: var(--fill-hover);
 }
 .markdown pre {
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-pane);
+  border-radius: var(--radius-control);
+  background: var(--bg);
 }
 .markdown pre code.hljs {
-  padding: 8px 10px;
+  padding: 10px 14px;
   background: transparent;
   overflow-wrap: normal;
 }
@@ -873,7 +912,7 @@ body.resizing .viewer-container { pointer-events: none; }
   border: 1px solid var(--border);
   text-align: left;
 }
-.markdown th { background: var(--bg-pane); }
+.markdown th { background: var(--fill-hover); }
 .markdown .katex { overflow-wrap: normal; }
 .markdown .katex-display {
   overflow-x: auto;
@@ -889,25 +928,32 @@ body.resizing .viewer-container { pointer-events: none; }
 .message-note.error { color: var(--error); margin-bottom: 0; }
 .message-note.stopped { color: var(--fg-muted); }
 
+/* One box for the chips, the text field and the actions: the focus ring is the box's. */
 .composer {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
 }
+.composer:has(.composer-input:focus) { border-color: var(--accent); }
 
 .composer-input {
+  display: block;
   width: 100%;
   resize: vertical;
   min-height: 60px;
   max-height: 40vh;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+  padding: 4px 6px;
+  border: 0;
+  background: none;
   color: var(--fg);
   font: inherit;
+  line-height: 1.45;
 }
-.composer-input:focus { outline: none; border-color: var(--accent); }
+.composer-input:focus { outline: none; }
 
 /* Passages waiting to go with the next message. */
 .artifact-chips {
@@ -925,37 +971,42 @@ body.resizing .viewer-container { pointer-events: none; }
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  padding: 2px 4px 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
+  padding: 3px 4px 3px 10px;
+  border-radius: var(--radius-control);
+  background: var(--fill-hover);
   font-size: 12px;
 }
 .artifact-page { color: var(--fg-muted); flex: none; }
-.artifact-chip.screenshot { padding-left: 2px; }
+.artifact-chip.screenshot { padding-left: 4px; }
 .artifact-thumb {
   display: block;
   max-width: 96px;
   max-height: 48px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   background: #fff;
 }
 .artifact-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .artifact-remove {
   flex: none;
-  padding: 0 4px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 50%;
   background: none;
   color: var(--fg-muted);
   font: inherit;
   cursor: pointer;
 }
-.artifact-remove:hover { color: var(--fg); background: var(--bg-pane); }
+.artifact-remove:hover { color: var(--fg); }
 
 /* The screenshot button while screenshot mode is on. */
 .screenshot-button { display: inline-flex; align-items: center; gap: 6px; }
-.screenshot-button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.screenshot-button[aria-pressed="true"] {
+  border-color: transparent;
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  color: var(--accent);
+}
 
 /* A sent screenshot inside the reader's bubble: a thumbnail and its page. */
 .message-shot {
@@ -969,11 +1020,12 @@ body.resizing .viewer-container { pointer-events: none; }
 .shot-open {
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
+  overflow: hidden;
   background: #fff;
   cursor: zoom-in;
 }
-.shot-thumb { display: block; max-width: 160px; max-height: 120px; border-radius: 3px; }
+.shot-thumb { display: block; max-width: 160px; max-height: 120px; }
 
 .image-dialog { max-width: min(90vw, 1200px); }
 .image-dialog-image {
@@ -981,6 +1033,7 @@ body.resizing .viewer-container { pointer-events: none; }
   max-width: 100%;
   max-height: 75vh;
   margin: 0 auto 12px;
+  border-radius: var(--radius-small);
   background: #fff;
 }
 .image-dialog-caption { margin-right: auto; color: var(--fg-muted); }
@@ -1010,10 +1063,9 @@ body.resizing .viewer-container { pointer-events: none; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-left: 6px;
 }
 .composer-hint { color: var(--fg-muted); font-size: 12px; }
-.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.button.primary:hover:not(:disabled) { border-color: var(--fg); }
 
 .model-picker {
   display: flex;
@@ -1029,9 +1081,10 @@ body.resizing .viewer-container { pointer-events: none; }
   font: inherit;
   font-size: 13px;
   line-height: 1.4;
-  padding: 3px 26px 3px 10px;
+  min-height: 30px;
+  padding: 3px 28px 3px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   background-color: var(--bg);
   /* Chevron drawn with two gradients so it follows the text colour in both themes. */
   background-image:
@@ -1046,12 +1099,9 @@ body.resizing .viewer-container { pointer-events: none; }
   cursor: pointer;
 }
 
-.select:hover { border-color: var(--accent); }
-.select:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
-}
+/* Its background image is the chevron, so the fill goes into the color. */
+@media (hover: hover) { .select:hover { background-color: color-mix(in srgb, var(--fg) 8%, var(--bg)); } }
+.select:active { background-color: color-mix(in srgb, var(--fg) 16%, var(--bg)); }
 
 /* Dialogs */
 
@@ -1059,7 +1109,8 @@ body.resizing .viewer-container { pointer-events: none; }
   max-width: 380px;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popup);
   background: var(--bg);
   color: var(--fg);
 }
@@ -1067,8 +1118,6 @@ body.resizing .viewer-container { pointer-events: none; }
 .dialog-title { margin: 0 0 8px; font-size: 15px; }
 .dialog-text { margin: 0 0 16px; color: var(--fg-muted); overflow-wrap: anywhere; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.button.danger { background: var(--error); border-color: var(--error); color: #fff; }
-.button.danger:hover:not(:disabled) { border-color: var(--fg); }
 
 /* "Highlight added · Undo", over the bottom of the pages for a few seconds. */
 .undo-bar {
@@ -1080,11 +1129,11 @@ body.resizing .viewer-container { pointer-events: none; }
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 6px 6px 14px;
+  padding: 6px 6px 6px 18px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-popup);
 }
 
 /* Bookmarks: the corner control over the page area, and the sidebar list. */
@@ -1103,29 +1152,28 @@ body.resizing .viewer-container { pointer-events: none; }
   max-width: 100%;
   padding: 3px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
   font: inherit;
   font-size: 12px;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
 }
 .bookmark-create,
 .bookmark-current { cursor: pointer; opacity: 0.85; }
 .bookmark-current {
   background: var(--bookmark);
-  border-color: var(--bookmark);
+  border-color: transparent;
   color: #fff;
 }
 .bookmark-current .bookmark-icon { color: #fff; }
 .bookmark-create .bookmark-icon,
 .bookmark-current .bookmark-icon { flex: none; }
 .bookmark-create,
-.bookmark-current { align-items: center; gap: 8px; padding: 5px 14px 5px 10px; font-size: 15px; border-radius: 8px; }
+.bookmark-current { align-items: center; gap: 8px; padding: 5px 14px 5px 10px; font-size: 15px; }
 .bookmark-current-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark-create:hover,
 .bookmark-current:hover { opacity: 1; }
-.bookmark-create:hover { border-color: var(--accent); }
 .bookmark-current {
   overflow: hidden;
 }
@@ -1135,10 +1183,9 @@ body.resizing .viewer-container { pointer-events: none; }
 .bookmarks { margin: auto 0; padding-top: 20px; }
 .section-title {
   margin: 0 0 8px;
-  font-size: 13px;
+  padding: 0 12px;
+  font-size: 14px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--fg-muted);
 }
 .bookmark-list { list-style: none; margin: 0; padding: 0; }
@@ -1146,15 +1193,16 @@ body.resizing .viewer-container { pointer-events: none; }
   display: flex;
   align-items: center;
   gap: 4px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
-.bookmark-row:hover { background: var(--border); }
-.bookmark-row.current { box-shadow: inset 3px 0 0 var(--accent); }
+.bookmark-row + .bookmark-row { margin-top: 2px; }
+.bookmark-row.current { background-color: var(--fill-current); }
 .bookmark-jump {
   flex: 1;
   min-width: 0;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border: 0;
+  border-radius: inherit;
   background: none;
   color: inherit;
   font: inherit;
@@ -1165,24 +1213,25 @@ body.resizing .viewer-container { pointer-events: none; }
   white-space: nowrap;
 }
 .bookmark-more {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 50%;
   background: none;
   color: var(--fg-muted);
   font: inherit;
   cursor: pointer;
 }
-.bookmark-more:hover { color: var(--fg); background: var(--bg); }
-.bookmark-default { cursor: default; opacity: 1; }
+.bookmark-more:hover { color: var(--fg); }
+.bookmark-control .bookmark-default { cursor: default; opacity: 1; }
 .bookmark-default-tag {
   flex: none;
   margin-right: 6px;
   padding: 1px 6px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--fg-muted);
   font-size: 11px;
 }
@@ -1193,9 +1242,9 @@ body.resizing .viewer-container { pointer-events: none; }
   flex: 1;
   min-width: 6em;
   width: 100%;
-  padding: 2px 4px;
+  padding: 3px 10px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--fg);
   font: inherit;
@@ -1208,23 +1257,21 @@ body.resizing .viewer-container { pointer-events: none; }
   z-index: 50;
   display: flex;
   flex-direction: column;
-  min-width: 110px;
-  padding: 4px;
+  min-width: 130px;
+  padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-card);
   background: var(--bg);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-popup);
 }
 .bookmark-menu-item {
-  padding: 5px 10px;
+  padding: 7px 12px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--fg);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.bookmark-menu-item:hover,
-.bookmark-menu-item:focus-visible { background: var(--border); }
 .bookmark-menu-item.danger { color: var(--error); }

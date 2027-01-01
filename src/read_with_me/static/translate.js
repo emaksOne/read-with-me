@@ -94,12 +94,12 @@ export function storeTranslation(text, target, result, context = "") {
 
 /** The sentence a selected passage sits in, from the page's text layer (or the
  * paragraph in text mode, or the chat message's text): the text between the previous and the next sentence end, cut to
- * CONTEXT_MAX. Falls back to the passage. */
+ * CONTEXT_MAX. Falls back to the passage, cut the same. */
 export function sentenceAround(range, selectedText) {
   const layer = (range.startContainer.parentElement ?? range.startContainer)?.closest?.(
     ".textLayer, .text-block, .message-text",
   );
-  if (!layer || !layer.contains(range.endContainer)) return selectedText;
+  if (!layer || !layer.contains(range.endContainer)) return selectedText.slice(0, CONTEXT_MAX);
   const before = document.createRange();
   before.setStart(layer, 0);
   before.setEnd(range.startContainer, range.startOffset);
@@ -113,7 +113,8 @@ export function sentenceAround(range, selectedText) {
   const ending = /[.!?…。]["'”’)\]]*(?=\s|$)/.exec(tail);
   const rest = ending ? tail.slice(0, ending.index + ending[0].length) : tail;
   const sentence = normalize(`${head.slice(start)} ${normalize(selectedText)} ${rest}`);
-  return sentence.length <= CONTEXT_MAX ? sentence : selectedText;
+  // Cut too: the server refuses a long context, and needs none for a long passage.
+  return sentence.length <= CONTEXT_MAX ? sentence : selectedText.slice(0, CONTEXT_MAX);
 }
 
 // Menu ------------------------------------------------------------------------

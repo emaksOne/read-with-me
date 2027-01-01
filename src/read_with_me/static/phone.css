@@ -13,7 +13,7 @@
   /* connection.js sets it to its bar's height while it shows a message. */
   --message-bar: 0px;
   /* The bar for text selected in the book at its highest, without the home bar. */
-  --selection-bar: 168px;
+  --selection-bar: 174px;
   font-size: 16px;
   /* Safari enlarges text in landscape otherwise. */
   -webkit-text-size-adjust: 100%;
@@ -43,10 +43,18 @@
 
   button { -webkit-tap-highlight-color: transparent; }
   .icon-button { width: 44px; height: 44px; }
-  .icon-button:hover { background: none; color: var(--fg-muted); } /* a tap leaves it hovered */
-  .icon-button:active { background: var(--border); }
+  .icon-button:hover { color: var(--fg-muted); } /* a tap leaves it hovered */
   .icon-button svg { width: 24px; height: 24px; }
-  .button { min-height: 40px; padding: 6px 16px; font-size: 16px; }
+  .button { min-height: 44px; padding: 6px 18px; font-size: 16px; }
+  /* 44px for a thumb, but drawn 8px lower: the border is see-through. */
+  .page-input, .select, .thread-menu-button, .chat-tab {
+    min-height: 44px;
+    border: solid transparent;
+    border-width: 4px 0;
+    background-clip: padding-box;
+  }
+  .page-input, .select, .thread-menu-button { background-color: var(--fill-hover); }
+  .round-button { width: 44px; height: 44px; border: 4px solid transparent; background-clip: padding-box; }
 
   /* The message about the Mac (connection.js), above everything else. It is the part next
      to the notch then, so the rest needs no room for that. */
@@ -60,7 +68,7 @@
     min-height: 32px;
     padding: env(safe-area-inset-top, 0px) calc(var(--safe-right) + 12px) 0 calc(var(--safe-left) + 12px);
   }
-  .connection-bar .icon-button { height: 40px; margin: 0; }
+  .connection-bar .icon-button { height: 44px; margin: 0; }
 
   /* The book */
 
@@ -83,7 +91,7 @@
   .viewer-toolbar { min-width: 0; }
   .viewer-controls { flex: 1; justify-content: space-between; gap: 4px; }
   .page-nav { margin: 0 auto 0 4px; }
-  .page-input { width: 4em; min-height: 36px; text-align: center; appearance: textfield; }
+  .page-input { width: 4em; appearance: textfield; }
   .page-input::-webkit-inner-spin-button { appearance: none; margin: 0; }
   .page-count { font-size: 15px; }
   /* pinch.js puts the scroll position back itself. */
@@ -121,8 +129,8 @@
     right: calc(var(--safe-right) + 12px);
     z-index: 5;
   }
-  .bookmark-rename { align-items: center; padding: 6px 10px; }
-  .bookmark-rename-input { min-height: 36px; }
+  .bookmark-rename { align-items: center; padding: 4px 14px 4px 4px; }
+  .bookmark-rename-input { min-height: 44px; }
   .bookmark-menu { min-width: 160px; }
   .bookmark-menu-item { min-height: 44px; padding: 8px 14px; }
 
@@ -133,12 +141,12 @@
     right: calc(var(--safe-right) + 12px);
     bottom: calc(var(--safe-bottom) + 16px);
     margin: 0;
-    padding: 12px 14px;
+    padding: 12px 18px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     background: var(--bg);
     font-size: 15px;
-    box-shadow: 0 2px 12px rgb(0 0 0 / 0.3);
+    box-shadow: var(--shadow-popup);
   }
 
   /* The library and the chat, over the book. Closed ones stay laid out off the screen. */
@@ -164,7 +172,7 @@
     z-index: 30;
     top: calc(var(--visible-top) + var(--message-bar) + var(--sheet-gap));
     height: calc(var(--visible-height) - var(--message-bar) - var(--sheet-gap));
-    border-radius: 14px 14px 0 0;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
     transform: translateY(100%);
     /* The rules for a very low sheet, below, go by its own height. */
     container: sheet / size;
@@ -208,7 +216,6 @@
   .book-title { white-space: normal; overflow-wrap: anywhere; }
   .book-notice { font-size: 13px; }
   .bookmarks { margin: 0; padding-top: 24px; }
-  .section-title { padding: 0 12px; }
   .bookmarks .empty { padding: 0 12px; }
   .bookmark-jump { min-height: 44px; padding: 10px 12px; }
   .bookmark-more { width: 44px; height: 44px; font-size: 18px; }
@@ -222,17 +229,15 @@
     border-bottom: 0;
   }
   .chat-tab-bar { flex: none; padding: 0 calc(var(--safe-right) + 4px) 0 calc(var(--safe-left) + 12px); }
-  /* Sideways only: on a phone even the one pixel a tab's negative margin sticks out by is
-     enough to drag the row up and down. */
-  .chat-tabs { align-self: flex-end; overflow-y: hidden; scrollbar-width: none; touch-action: pan-x; }
-  .chat-tab { max-width: 220px; margin-bottom: 0; }
-  .chat-tab-label { min-height: 40px; padding: 6px 12px; font-size: 15px; }
+  /* Sideways only: a single pixel sticking out would let a finger drag the row up and down. */
+  .chat-tabs { overflow-y: hidden; scrollbar-width: none; touch-action: pan-x; }
+  .chat-tab { max-width: 220px; }
+  .chat-tab-label { min-height: 44px; margin: -4px 0; padding: 6px 16px; font-size: 15px; }
   .thread-bar {
     flex: none;
-    padding: 4px calc(var(--safe-right) + 12px) 4px calc(var(--safe-left) + 12px);
+    padding: 0 calc(var(--safe-right) + 12px) 0 calc(var(--safe-left) + 12px);
     font-size: 15px;
   }
-  .thread-menu-button { min-height: 36px; }
   .thread-menu { left: calc(var(--safe-left) + 12px); max-height: 60cqh; }
   .thread-menu-pick { min-height: 44px; }
 
@@ -244,7 +249,9 @@
   .messages-scroller { overflow-x: hidden; }
   .message-note, .quote-page, .quote-source, .artifact-chip { font-size: 14px; }
   .quote-page { min-height: 32px; }
-  .artifact-remove { min-width: 36px; min-height: 32px; }
+  .artifact-chip { padding-block: 0; }
+  .artifact-chip.screenshot { padding-block: 4px; }
+  .artifact-remove { width: 44px; height: 44px; margin-right: -4px; }
 
   /* Wide formulas inside a line scroll in their own paragraph, not the whole chat. */
   .markdown > :is(p, ul, ol, blockquote) {
@@ -254,16 +261,16 @@
   }
 
   /* The input with Send or Stop beside it. */
-  .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 4px; }
   .artifact-chips { grid-column: 1 / -1; max-height: 20cqh; }
   .composer-input {
     min-height: 44px;
     max-height: min(160px, 40cqh);
+    padding: 10px 6px 10px 12px;
     resize: none;
     field-sizing: content;
   }
-  .composer-actions { align-self: end; }
-  .composer-actions .button { min-height: 44px; }
+  .composer-actions { align-self: end; padding: 0; }
 
   /* A thread fills the sheet. */
   .thread-popup {
@@ -309,19 +316,22 @@
   /* Text mode (text-mode.js). The bar's two controls for it: */
 
   .text-size-button { font-size: 19px; font-weight: 500; }
-  .text-size-button[aria-expanded="true"] { background: var(--border); color: var(--fg); }
+  .text-size-button[aria-expanded="true"] { background-color: var(--fill-current); color: var(--fg); }
   .view-switch {
+    min-width: 44px;
     min-height: 44px;
     padding: 0 6px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-pill);
     background: none;
     color: var(--accent);
     font: inherit;
     font-size: 15px;
     font-weight: 500;
   }
-  .view-switch:active { background: var(--border); }
+  :is(.view-switch, .choice, .selection-action, .translate-language):active:not(:disabled) {
+    background-image: linear-gradient(var(--fill-press) 0 0);
+  }
   /* A narrow phone: what can be tapped comes first. */
   @media (max-width: 429px) { .page-count { display: none; } }
   .text-size-panel {
@@ -334,12 +344,12 @@
     gap: 4px;
     padding: 6px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-pill);
     background: var(--bg);
-    box-shadow: 0 2px 12px rgb(0 0 0 / 0.3);
+    box-shadow: var(--shadow-popup);
     touch-action: manipulation;
   }
-  .text-size-panel .button { min-width: 64px; min-height: 44px; }
+  .text-size-panel .button { min-width: 64px; }
   .text-size-small { font-size: 15px; }
   .text-size-large { font-size: 23px; }
   .text-size-value { min-width: 2.5em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -425,7 +435,7 @@
   .text-block .italic { font-style: italic; }
   .text-block .mono {
     padding: 0.05em 0.2em;
-    border-radius: 4px;
+    border-radius: var(--radius-small);
     background: #8882;
     font: 0.86em ui-monospace, Menlo, monospace;
   }
@@ -440,7 +450,7 @@
     margin: 1em 0;
     padding: 12px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--bg-pane);
     overflow: auto hidden;
     overscroll-behavior-x: contain;
@@ -451,7 +461,7 @@
 
   /* Pictures keep their colours: they are on white in the dark too. */
   .text-picture { margin: 1.2em 0; }
-  .picture-scroller { overflow: auto hidden; overscroll-behavior-x: contain; border-radius: 6px; background: #fff; }
+  .picture-scroller { overflow: auto hidden; overscroll-behavior-x: contain; border-radius: var(--radius-small); background: #fff; }
   .text-page img { background: #fff; cursor: zoom-in; -webkit-user-select: none; user-select: none; }
   .picture-frame { position: relative; isolation: isolate; }
   .picture-frame > img { display: block; width: 100%; height: auto; }
@@ -527,7 +537,7 @@
     gap: 8px;
     padding: 8px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 8px) calc(var(--safe-left) + 12px);
   }
-  .picture-view-actions .button { min-width: 140px; min-height: 44px; touch-action: manipulation; }
+  .picture-view-actions .button { min-width: 140px; touch-action: manipulation; }
   .picture-view-actions .error { margin: 0; font-size: 15px; text-align: center; }
 
   /* Held sideways there is little height: everything beside the picture goes into one bar. */
@@ -574,13 +584,14 @@
     pointer-events: none;
   }
   &.keyboard .selection-host { --host-bottom: 0px; } /* the home bar is behind it */
-  .selection-bar, .bottom-sheet {
+  .selection-bar, .action-sheet {
     flex: 0 1 auto;
     min-height: 0;
     pointer-events: auto;
     border-top: 1px solid var(--border);
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
     background: var(--bg);
-    box-shadow: 0 -2px 12px rgb(0 0 0 / 0.2);
+    box-shadow: var(--shadow-popup);
   }
   .selection-bar {
     display: flex;
@@ -588,7 +599,7 @@
     gap: 0 8px;
     overflow-y: auto; /* next to the keyboard of a sideways phone */
     overscroll-behavior: contain;
-    padding: 6px calc(var(--safe-right) + 12px) calc(var(--host-bottom) + 6px) calc(var(--safe-left) + 12px);
+    padding: 12px calc(var(--safe-right) + 12px) calc(var(--host-bottom) + 6px) calc(var(--safe-left) + 12px);
     /* A tap here is for the buttons, not for the selection. */
     -webkit-user-select: none;
     user-select: none;
@@ -601,7 +612,7 @@
     min-height: 48px;
     padding: 4px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 24px; /* a pill, but not when it is as high as the three beside it */
     background: color-mix(in srgb, var(--accent) 14%, var(--bg));
     color: var(--accent);
     font: inherit;
@@ -609,17 +620,49 @@
     font-weight: 600;
     white-space: nowrap;
   }
-  .selection-action:active { background: color-mix(in srgb, var(--accent) 30%, var(--bg)); }
   .selection-action:disabled { background: var(--bg-pane); color: var(--fg-muted); }
   .selection-note { flex: 1 0 100%; max-width: none; margin: 2px 0 6px; font-size: 14px; text-align: center; }
 
-  .bottom-sheet {
+  .action-sheet {
     display: flex;
     flex-direction: column;
     max-height: max(60%, 180px);
-    border-radius: 14px 14px 0 0;
   }
-  .bottom-sheet-header {
+  /* The centered variant: a popup in the middle of the host, clear of the notch and the home
+     bar, over the dimmed page. What is outside the popup takes the tap that closes it. */
+  .sheet-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(var(--safe-top) + 16px) calc(var(--safe-right) + 16px)
+      calc(var(--host-bottom) + 16px) calc(var(--safe-left) + 16px);
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* Dims what the host leaves out too, such as behind Safari's own bars. */
+  .sheet-overlay::before {
+    content: "";
+    position: fixed;
+    inset: var(--message-bar) 0 0;
+    background: rgb(0 0 0 / 0.4);
+  }
+  .sheet-overlay > .action-sheet {
+    /* Nothing to keep clear of inside it. */
+    --safe-right: 0px;
+    --safe-left: 0px;
+    --host-bottom: 0px;
+    position: relative;
+    width: min(100%, 440px);
+    max-height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+  }
+  .action-sheet-header {
     flex: none;
     display: flex;
     align-items: center;
@@ -627,8 +670,8 @@
     gap: 8px;
     padding: 6px calc(var(--safe-right) + 4px) 6px calc(var(--safe-left) + 12px);
   }
-  .bottom-sheet-header .icon-button { font-size: 20px; }
-  .bottom-sheet-header h2 { margin: 0; padding-left: 4px; color: var(--fg-muted); font-size: 15px; font-weight: 600; }
+  .action-sheet-header .icon-button { font-size: 20px; }
+  .action-sheet-header h2 { margin: 0; padding-left: 12px; color: var(--fg-muted); font-size: 15px; font-weight: 600; }
   .choice-list {
     display: flex;
     flex-direction: column;
@@ -644,9 +687,9 @@
     justify-content: space-between;
     gap: 12px;
     min-height: 48px;
-    padding: 8px 4px;
+    padding: 8px 12px;
     border: 0;
-    border-top: 1px solid var(--border);
+    border-radius: var(--radius-control);
     background: none;
     color: var(--fg);
     font: inherit;
@@ -654,7 +697,6 @@
     line-height: 1.3;
     text-align: left;
   }
-  .choice:active { background: var(--border); }
   .choice-label {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -663,16 +705,18 @@
     overflow-wrap: anywhere;
   }
   .choice-note { flex: none; color: var(--accent); font-size: 14px; }
-  .translate-languages { display: flex; gap: 6px; }
+  .translate-languages { display: flex; gap: 2px; min-width: 0; }
   .translate-language {
     min-height: 44px;
-    padding: 4px 14px;
+    padding: 4px 12px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-pill);
     background: none;
     color: var(--fg-muted);
     font: inherit;
   }
+  /* The three languages and ✕ still fit in a row. */
+  @media (max-width: 374px) { .translate-language { padding: 4px 8px; font-size: 15px; } }
   .translate-language[aria-pressed="true"] {
     background: color-mix(in srgb, var(--accent) 14%, var(--bg));
     color: var(--accent);

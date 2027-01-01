@@ -1,8 +1,9 @@
 // The phone's counterpart of the selection popups: a bar at the bottom of the screen with what
 // can be done with the selected text, and the sheets that take its place: a list to choose a
-// chat or a language from, and a translation. iOS shows its own menu next to the selection,
-// and moving the selection handles sends no mouse or touch events, so the bar goes by
-// selectionchange alone. The styles are in phone.css.
+// chat from, and, in the center of the screen, one to choose a language from and the
+// translation. iOS shows its own menu next to the selection, and moving the selection handles
+// sends no mouse or touch events, so the bar goes by selectionchange alone. The styles are in
+// phone.css.
 
 import { BUSY_NOTE } from "./chat-selection.js";
 import { onReturn, unreachable } from "./connection.js";
@@ -27,36 +28,52 @@ function createButton(label, className, onClick) {
 
 /**
  * A sheet at the bottom of host, called label, with heading (an element) next to its close
- * button. A tap outside host closes it; onClose() runs whenever it closes.
+ * button. A tap outside closes it; onClose() runs whenever it closes. A centered one is a
+ * popup in the middle of host instead, over the dimmed page, and the tap that closes it
+ * doesn't reach the page.
  * Returns { body, open(), close(), setLabel(label) }; what it shows goes into body.
  */
-function createSheet(host, { label = "", heading, onClose }) {
+function createSheet(host, { label = "", heading, centered = false, onClose }) {
   const sheet = document.createElement("section");
-  sheet.className = "bottom-sheet";
-  sheet.hidden = true;
+  sheet.className = "action-sheet";
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-label", label);
   const closeButton = createButton("✕", "icon-button", close);
   closeButton.setAttribute("aria-label", "Close");
   const header = document.createElement("header");
-  header.className = "bottom-sheet-header";
+  header.className = "action-sheet-header";
   header.append(heading, closeButton);
   const body = document.createElement("div");
   sheet.append(header, body);
-  host.append(sheet);
+  let frame = sheet; // what is shown and hidden
+  if (centered) {
+    sheet.setAttribute("aria-modal", "true");
+    frame = document.createElement("div");
+    frame.className = "sheet-overlay";
+    frame.append(sheet);
+  }
+  frame.hidden = true;
+  host.append(frame);
   let openedAt = 0;
   const justOpened = () => performance.now() - openedAt < DOUBLE_TAP_MS;
 
   function close() {
-    if (sheet.hidden) return;
-    sheet.hidden = true;
+    if (frame.hidden) return;
+    frame.hidden = true;
     onClose();
   }
 
-  // Scrolling the text under the sheet doesn't close it: that ends in a pointercancel.
-  document.addEventListener("pointerup", (event) => {
-    if (!sheet.hidden && !justOpened() && !host.contains(event.target)) close();
-  });
+  if (centered) {
+    // Not before the click: once the overlay is gone, a late one would land on the page.
+    frame.addEventListener("click", (event) => {
+      if (event.target === frame && !justOpened()) close();
+    });
+  } else {
+    // Scrolling the text under the sheet doesn't close it: that ends in a pointercancel.
+    document.addEventListener("pointerup", (event) => {
+      if (!frame.hidden && !justOpened() && !host.contains(event.target)) close();
+    });
+  }
   sheet.addEventListener(
     "click",
     (event) => {
@@ -68,7 +85,7 @@ function createSheet(host, { label = "", heading, onClose }) {
   return {
     body,
     open() {
-      sheet.hidden = false;
+      frame.hidden = false;
       openedAt = performance.now();
     },
     close,
@@ -77,12 +94,15 @@ function createSheet(host, { label = "", heading, onClose }) {
 }
 
 /**
- * The sheet with a list to choose from, in host. Returns { open({ title, options, onPick }),
- * close() }: options are { label, value, note? }, and onPick(value) runs with the one picked.
+ * The sheet with a list to choose from, in host; centered as in createSheet().
+ * Returns { open({ title, options, onPick }), close() }: options are { label, value, note? },
+ * and onPick(value) runs with the one picked.
  */
-function createChoiceSheet(host) {
+function createChoiceSheet(host, { centered = false } = {}) {
   const heading = document.createElement("h2");
-  const sheet = createSheet(host, { heading, onClose: () => sheet.body.replaceChildren() });
+  const sheet = createSheet(host, {
+    heading, centered, onClose: () => sheet.body.replaceChildren(),
+  });
   sheet.body.className = "choice-list";
 
   return {
@@ -116,8 +136,8 @@ function createChoiceSheet(host) {
 }
 
 /**
- * The sheet with the selected text and its translation, in host. Returns { open({ bookId, text, context, target }),
- * close() }; another language can be picked in the sheet.
+ * The popup with the selected text and its translation, in the center of host. Returns
+ * { open({ bookId, text, context, target }), close() }; another language can be picked in it.
  */
 function createTranslateSheet(host) {
   const languages = document.createElement("div");
@@ -131,10 +151,11 @@ function createTranslateSheet(host) {
   });
   languages.append(...languageButtons);
 
-  let request = null; // { bookId, text, context, target } while the sheet is open
+  let request = null; // { bookId, text, context, target } while the popup is open
   const sheet = createSheet(host, {
     label: "Translation",
     heading: languages,
+    centered: true,
     onClose() {
       request = null;
       translator.cancel();
@@ -194,7 +215,7 @@ export function createSelectionBar({
   sources, getAddTargets, onAddSelection, onAddToChat, onQuickQuestion, getBookId,
 }) {
   // Covers the part of the screen the keyboard leaves visible; the bar and the sheets are
-  // at its bottom.
+  // at its bottom, or in its center.
   const host = document.createElement("div");
   host.className = "selection-host";
   const bar = document.createElement("div");
@@ -213,7 +234,8 @@ export function createSelectionBar({
   bar.append(busyNote, targetButtons, addButton, quickButton, translateButton);
   host.append(bar);
   document.body.append(host);
-  const choices = createChoiceSheet(host);
+  const chats = createChoiceSheet(host);
+  const languages = createChoiceSheet(host, { centered: true });
   const translation = createTranslateSheet(host);
 
   let passage = null; // what the bar is shown for
@@ -242,7 +264,7 @@ export function createSelectionBar({
     );
     if (others.length > 0) {
       const chooseChat = (picked) =>
-        openChoices({
+        openChoices(chats, {
           title: "Add to chat",
           options: others,
           onPick: (target) => onAddSelection(picked, target),
@@ -256,7 +278,8 @@ export function createSelectionBar({
 
   function show(found) {
     passage = found;
-    choices.close();
+    chats.close();
+    languages.close();
     translation.close();
     targetButtons.hidden = found.from !== "book";
     if (!targetButtons.hidden) updateTargets();
@@ -299,7 +322,7 @@ export function createSelectionBar({
     const bookId = getBookId();
     if (bookId === null) return;
     const last = rememberedTarget();
-    openChoices({
+    openChoices(languages, {
       title: "Translate to",
       options: LANGUAGES.map(({ code, label }) => ({
         label, value: code, note: code === last ? "Last used" : "",
@@ -308,9 +331,9 @@ export function createSelectionBar({
     });
   }
 
-  function openChoices(options) {
+  function openChoices(sheet, options) {
     document.activeElement?.blur(); // the keyboard would leave the sheet little room
-    choices.open(options);
+    sheet.open(options);
   }
 
   document.addEventListener("selectionchange", () => {
