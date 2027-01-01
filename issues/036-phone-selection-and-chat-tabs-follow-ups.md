@@ -28,13 +28,24 @@ status: open
 
 ## Acceptance criteria
 
-- [ ] Each of the three options puts the passage, with its page, in the right chat and opens it
-- [ ] A long chat list scrolls inside itself, in portrait and landscape
-- [ ] With no chats, only "Add to new chat" is offered, and it works
-- [ ] Translate sends nothing until a language is picked; another language can be picked afterwards
-- [ ] The chat tabs scroll sideways and don't move vertically
-- [ ] Desktop popups and chat tabs are unchanged
+- [x] Each of the three options puts the passage, with its page, in the right chat and opens it
+- [x] A long chat list scrolls inside itself, in portrait and landscape
+- [x] With no chats, only "Add to new chat" is offered, and it works
+- [x] Translate sends nothing until a language is picked; another language can be picked afterwards
+- [x] The chat tabs scroll sideways and don't move vertically
+- [x] Desktop popups and chat tabs are unchanged
 
 ## Blocked by
 
 None
+
+## To check on the iPhone
+
+Ticked items were checked in headless Chrome and in WebKit (Playwright) emulating the phone (440×956 and 956×440, 3x), with a fake Claude, not in iOS Safari. Selections were made by script. The keyboard, the home bar and a tap that clears the selection were simulated. Touch drags were possible only in Chrome. Start with `uv run read-with-me --phone` and open the app on the phone.
+
+1. **Chat tabs.** Open the chat and drag the row of tabs up and down, slowly and with a flick: nothing moves. Drag it sideways: it scrolls. Try it in portrait and landscape.
+2. **Each option.** Long press a word in the book and tap **Add to current chat**, then the same with **new chat** and **specific chat**. Every one works on the first tap, and the chip has the selected text and its page. The chosen chat's tab is in view.
+3. **The list.** In a book with many chats, scroll the list to its end in portrait and landscape: the page under it stays still, and the last chat is clear of the home bar.
+4. **The iOS menu.** The bar is taller than before. With text selected low on the screen, the iOS menu doesn't cover it, and the page can still be scrolled to bring the selection out.
+5. **Translate.** Tap **Translate** for text in the book and in a chat message: the languages appear, and nothing is translated until you tap one.
+6. **Code in the text.** Around page 89 of the book in the screenshots, `--force` stays on one line.

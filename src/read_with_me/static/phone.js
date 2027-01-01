@@ -59,7 +59,8 @@ function keepBottomInView(scroller) {
 /**
  * The phone's counterpart of createLayout() in layout.js, with the same interface:
  * show("library" | "chat") opens one over the book, showBook() closes whichever is open.
- * Neither moves the book or touches a reply in progress.
+ * Neither moves the book or touches a reply in progress. Here also revealActiveTab(), which
+ * scrolls the chat tabs to the active one.
  */
 export function createPhoneLayout({ shell, library, chat }) {
   const panes = { library, chat };
@@ -120,5 +121,5 @@ export function createPhoneLayout({ shell, library, chat }) {
   trackVisibleArea();
   preventInterfaceZoom();
   showBook();
-  return { show, showBook };
+  return { show, showBook, revealActiveTab };
 }

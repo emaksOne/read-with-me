@@ -27,6 +27,15 @@ This starts **phone mode**: the app also listens on your home network and prints
 - If macOS asks whether to accept incoming network connections, allow it.
 - To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get a new QR code.
 
+### Selected text
+
+Select text in a book and the actions appear at the bottom of the screen:
+
+- **Add to current chat**, **Add to new chat** or **Add to specific chat** attaches the passage, with its page number, and opens that chat. The last one lists the book's other chats. A book without chats offers only a new one.
+- **Translate** asks for the language first and marks the one you used last. You can switch to another language in the translation.
+
+For text in a chat message, the actions are **Add to chat**, **Quick question** and **Translate**.
+
 ### Text mode
 
 On the phone, a book with a text layer opens as text that wraps to the screen, in one continuous scroll. A line with a page number marks where each PDF page starts.
