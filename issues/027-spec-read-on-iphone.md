@@ -66,7 +66,7 @@ Target: iPhone 16 Pro Max, iOS 27.3.1, Safari.
 37. As a reader, I want the bar to follow changes made with the selection handles, so that the final selection is used.
 38. As a reader, I want to add a book passage to the current chat, a new one or one I pick from a list, and have it open, so that I can ask about what I'm reading in the right chat.
 39. As a reader, I want only "Add to new chat" offered when the book has no chats, so that the first question needs no setup.
-40. As a reader, I want "Translate" to ask for the language before it sends anything, with the last used one marked, so that I don't wait for a translation I didn't want.
+40. As a reader, I want "Translate" to ask for the language before it sends anything, with the last used one marked, and to show my selected text above the translation, so that I don't wait for a translation I didn't want and can compare the two.
 41. As a reader, I want "Quick question" on text selected in a chat message, so that I can clarify an answer in a thread.
 
 ### Text mode

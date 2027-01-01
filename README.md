@@ -34,7 +34,7 @@ This starts **phone mode**: the app also listens on your home network and prints
 Select text in a book and the actions appear at the bottom of the screen:
 
 - **Add to current chat**, **Add to new chat** or **Add to specific chat** attaches the passage, with its page number, and opens that chat. The last one lists the book's other chats. A book without chats offers only a new one.
-- **Translate** asks for the language first and marks the one you used last. You can switch to another language in the translation.
+- **Translate** asks for the language first and marks the one you used last. The selected text stays above the translation, where you can switch to another language.
 
 For text in a chat message, the actions are **Add to chat**, **Quick question** and **Translate**.
 

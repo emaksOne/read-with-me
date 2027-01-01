@@ -116,7 +116,7 @@ function createChoiceSheet(host) {
 }
 
 /**
- * The sheet with a translation, in host. Returns { open({ bookId, text, context, target }),
+ * The sheet with the selected text and its translation, in host. Returns { open({ bookId, text, context, target }),
  * close() }; another language can be picked in the sheet.
  */
 function createTranslateSheet(host) {
@@ -142,10 +142,16 @@ function createTranslateSheet(host) {
   });
   const { body } = sheet;
   body.className = "translate-sheet-body";
-  body.setAttribute("aria-live", "polite");
+  const source = document.createElement("blockquote");
+  source.className = "translate-source";
+  source.setAttribute("aria-label", "Selected text");
+  const result = document.createElement("div");
+  result.className = "translate-result";
+  result.setAttribute("aria-live", "polite");
+  body.append(source, result);
   const translator = createTranslator({
     show(children) {
-      body.replaceChildren(...children);
+      result.replaceChildren(...children);
       body.scrollTop = 0;
     },
   });
@@ -161,13 +167,15 @@ function createTranslateSheet(host) {
 
   // The Mac is back: try again what it didn't answer.
   onReturn(() => {
-    if (request && body.textContent.includes(unreachable())) translateTo(request.target);
+    if (request && result.textContent.includes(unreachable())) translateTo(request.target);
   });
 
   return {
     open(opened) {
       request = opened;
+      source.textContent = opened.text;
       sheet.open();
+      source.scrollTop = 0;
       translateTo(opened.target);
     },
     close: sheet.close,
