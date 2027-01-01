@@ -15,6 +15,7 @@ from read_with_me.storage import (
     PageOutOfRangeError,
     Storage,
 )
+from read_with_me.text_mode.service import TextMode
 
 router = APIRouter(prefix="/api/books")
 
@@ -108,6 +109,8 @@ def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
 def delete_book(request: Request, book_id: int) -> None:
     if not remove_book(_storage(request), _books_dir(request), book_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
+    text_mode: TextMode = request.app.state.text_mode
+    text_mode.forget(book_id)
 
 
 @router.get("/{book_id}/file")

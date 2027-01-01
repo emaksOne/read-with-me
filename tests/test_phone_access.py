@@ -76,6 +76,7 @@ def test_a_stranger_gets_only_the_pairing_page_from_every_route(app: FastAPI) ->
     stranger = other_device(app)
     requests = all_requests(app)
     assert ("DELETE", "/api/books/1") in requests
+    assert ("GET", "/api/books/1/text-mode/pages/1/pictures/1") in requests
     assert ("GET", "/docs") in requests and ("GET", "/openapi.json") in requests
 
     for method, path in [*requests, ("OPTIONS", "/api/books"), ("POST", "/pair")]:

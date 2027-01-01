@@ -26,6 +26,9 @@ from read_with_me.phone_api import router as phone_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
+from read_with_me.text_mode.service import TextMode
+from read_with_me.text_mode.worker import PageWorker
+from read_with_me.text_mode_api import router as text_mode_router
 from read_with_me.translate_api import router as translate_router
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -35,9 +38,11 @@ def create_app(
     config: Config,
     provider: ChatProvider | None = None,
     keep_awake: KeepAwake | None = None,
+    page_worker: PageWorker | None = None,
 ) -> FastAPI:
     """The app; provider defaults to Claude through the reader's subscription, keep_awake
-    (used in phone mode only) to holding this Mac awake for real."""
+    (used in phone mode only) to holding this Mac awake for real, page_worker to the process
+    that converts pages for text mode."""
     chat_provider = provider if provider is not None else ClaudeProvider()
     awake = (keep_awake or KeepAwake(Caffeinate())) if config.phone else None
 
@@ -47,6 +52,10 @@ def create_app(
         app.state.storage = storage
         app.state.books_dir = config.data_dir / "books"
         app.state.default_model = config.default_model
+        text_mode = TextMode(
+            app.state.books_dir, config.data_dir / "text-mode", page_worker or PageWorker()
+        )
+        app.state.text_mode = text_mode
         chat_service = ChatService(
             storage, chat_provider, app.state.books_dir, web_search=config.web_search
         )
@@ -71,6 +80,7 @@ def create_app(
             async with awake.running(reply_in_progress) if awake else nullcontext():
                 yield
         finally:
+            await asyncio.to_thread(text_mode.stop)
             await backfill_task
             # A reply still running at shutdown is saved as stopped before storage closes.
             await chat_service.stop()
@@ -99,6 +109,7 @@ def create_app(
     app.include_router(bookmarks_router)
     app.include_router(translate_router)
     app.include_router(phone_router)
+    app.include_router(text_mode_router)
     # API routers are included above this line as features arrive; the static
     # mount comes last so it never shadows /api/*.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
