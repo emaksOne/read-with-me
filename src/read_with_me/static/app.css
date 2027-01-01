@@ -54,6 +54,26 @@ html, body {
 .viewer { grid-area: viewer; }
 .chat { grid-area: chat; }
 
+/* connection.js: says that the Mac can't be reached, or may sleep soon. It takes its own
+   row above the shell, which gives up the height, so it never covers anything. */
+body { display: flex; flex-direction: column; }
+.shell { min-height: 0; }
+.connection-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-pane);
+  color: var(--notice);
+  font-size: 14px;
+}
+.connection-bar p { margin: 0; }
+.connection-bar .icon-button { width: 44px; height: 36px; margin: -4px 0; } /* for a thumb */
+.connection-bar.problem { color: var(--error); }
+
 .pane {
   display: flex;
   flex-direction: column;

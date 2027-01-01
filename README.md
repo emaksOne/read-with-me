@@ -24,6 +24,19 @@ This starts **phone mode**: the app also listens on your home network and prints
 - If macOS asks whether to accept incoming network connections, allow it.
 - To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get a new QR code.
 
+### While you read, the Mac stays awake
+
+Leave the Mac's **lid open and its charger connected**. Closing the lid puts it to sleep. The screen can turn off or lock.
+
+Phone mode prevents idle sleep until whichever comes first:
+
+- **30 minutes without activity.** Activity means the app is visible on an unlocked phone, or Claude is replying. The Mac's own browser doesn't count. If you come back while the Mac is still awake, it is kept awake again.
+- **2 hours after phone mode started**, whatever you're doing. The phone shows a notice 10 minutes before. For another 2 hours, restart phone mode.
+
+After that the app keeps running and the Mac sleeps by its own settings, which the app never changes. Quitting the app, or a crash, ends it too. To check, run `pmset -g assertions`: the app's hold is listed as `caffeinate`.
+
+When the phone can't reach the Mac, it says "Your Mac is asleep or phone mode is off". The message goes away and the page repairs itself once the Mac is back.
+
 **The traffic is not encrypted.** The app uses plain HTTP, so someone on the same Wi-Fi with the right tools could read the pages and chats you load, and copy the pairing. Use phone mode only on a network you trust, never on public Wi-Fi. Treat the QR code and the printed links like a password.
 
 Without `--phone`, the app can be reached only from the Mac.

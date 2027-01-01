@@ -47,6 +47,10 @@ def pairing_instructions(network: PhoneNetwork, port: int, secret: str) -> str:
         ]
     lines += [
         "",
+        "Keep the Mac's lid open and its charger connected: closing the lid puts it to sleep.",
+        "The Mac stays awake while you read, for 2 hours at most. It may sleep after",
+        "30 minutes without the phone. The screen can be off or locked.",
+        "",
         "Anyone with these links can use the app. To disconnect every phone:",
         "  uv run read-with-me --reset-phone",
         "",

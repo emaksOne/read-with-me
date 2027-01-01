@@ -9,9 +9,13 @@
 // when its first message is sent.
 
 import { errorMessage } from "./api.js";
+import { clearOnReturn, dataArrived, lost, onReturn, unreachable } from "./connection.js";
 import { renderMarkdown } from "./markdown.js";
 
 const STATUS_POLL_MS = 1500;
+const STATUS_TIMEOUT_MS = 4_000;
+// A reply's stream that goes on this many polls after the reply ended is a dead connection.
+const POLLS_TO_GIVE_UP = 3;
 const IDLE = { replying: false, chat_id: null };
 const CHIP_TEXT_LENGTH = 80;
 
@@ -39,7 +43,7 @@ function errorNote({ kind, message, reset_at }) {
 
 /** An Error's message fit to show; fetch() itself fails with a TypeError when offline. */
 const describe = (error) =>
-  error instanceof TypeError ? "the app is not reachable." : error.message;
+  error instanceof TypeError ? unreachable() : error.message;
 
 /**
  * The reply in progress anywhere in the app, shared by the conversations on this page
@@ -75,10 +79,14 @@ const replyStatus = {
     const epoch = this.epoch;
     let next;
     try {
-      const response = await fetch("/api/status");
+      // A sleeping Mac never answers, and an unanswered poll would hold up all later ones.
+      const response = await fetch("/api/status", {
+        signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+      });
       if (!response.ok) return;
       next = await response.json();
     } catch {
+      lost();
       return; // offline: keep the last known status and try again on the next tick
     } finally {
       this.polling = false;
@@ -114,6 +122,7 @@ async function* readEvents(response) {
   for (;;) {
     const { value, done } = await reader.read();
     if (done) return;
+    dataArrived();
     buffer += value;
     let end;
     while ((end = buffer.indexOf("\n\n")) !== -1) {
@@ -199,7 +208,15 @@ export function createConversation(elements) {
   let sending = Promise.resolve();
   // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
   // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
+  // giveUp() ends its request as if the connection had failed.
   let streaming = null;
+  // Status polls in a row that said the reply being streamed is over.
+  let pollsAfterEnd = 0;
+  // The chat whose messages the list shows; not chatId while they load or if that failed.
+  let loadedId = null;
+  // A message that may or may not have reached the Mac: { chatId, content, count }, count
+  // being how many messages the chat had before.
+  let unconfirmed = null;
   const remote = () => replyStatus.current;
 
   function showError(message) {
@@ -351,6 +368,7 @@ export function createConversation(elements) {
       response = await fetch(`/api/artifacts/${artifact.id}`, { method: "DELETE" });
     } catch (error) {
       if (chatId === id) showError(`Could not remove the ${describeArtifact(artifact)}: ${describe(error)}`);
+      if (error instanceof TypeError) lost();
       return;
     }
     // 404: already gone, which is what the reader wanted.
@@ -397,6 +415,7 @@ export function createConversation(elements) {
     } catch (error) {
       const what = image ? "screenshot" : "passage";
       if (chatId === id) showError(`Could not add the ${what}: ${describe(error)}`);
+      if (error instanceof TypeError) lost();
       return;
     }
     if (chatId !== id) return;
@@ -452,9 +471,11 @@ export function createConversation(elements) {
     const token = ++generation;
     const sameChat = id === chatId;
     chatId = id;
-    // Reloading the chat already shown must not move the reader's view.
-    const keptScroll = sameChat ? scroller.scrollTop : null;
-    list.replaceChildren();
+    // Reloading the chat already shown must not move the reader's view, nor take its
+    // messages away if the Mac doesn't answer.
+    const reloading = sameChat && list.children.length > 0;
+    loadedId = null;
+    if (!reloading) list.replaceChildren();
     // Reloading the same chat (e.g. after a reply elsewhere) keeps its chips meanwhile.
     if (!sameChat) {
       pending = [];
@@ -473,11 +494,22 @@ export function createConversation(elements) {
     } catch (error) {
       if (token !== generation) return;
       showError(`Could not load the messages: ${describe(error)}`);
+      lost();
       return;
     }
     if (token !== generation) return;
+    loadedId = id;
     pending = artifacts;
     renderChips();
+    if (unconfirmed?.chatId === id) {
+      // It did arrive, so it must not stay in the composer to be sent twice.
+      const arrived = messages
+        .slice(unconfirmed.count)
+        .some((m) => m.role === "user" && m.content === unconfirmed.content);
+      if (arrived && input.value.trim() === unconfirmed.content) input.value = "";
+      unconfirmed = null;
+    }
+    const keptScroll = reloading ? scroller.scrollTop : null;
     list.replaceChildren(...messages.map(renderMessage));
     if (streaming?.chatId === id) {
       list.append(streaming.bubble);
@@ -515,7 +547,11 @@ export function createConversation(elements) {
       if (scroller.scrollTop !== kept) scroller.scrollTop = kept;
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
-    setStreaming({ chatId: id, bubble: assistant, accepted: false });
+    const connection = new AbortController();
+    const giveUp = () => connection.abort(new TypeError("The connection was lost"));
+    setStreaming({ chatId: id, bubble: assistant, accepted: false, giveUp });
+    pollsAfterEnd = 0;
+    const count = list.children.length;
     let settleSending;
     sending = new Promise((resolve) => {
       settleSending = resolve;
@@ -542,6 +578,7 @@ export function createConversation(elements) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        signal: connection.signal,
       });
       if (!response.ok) throw new Error(await errorMessage(response));
       events = readEvents(response);
@@ -563,6 +600,13 @@ export function createConversation(elements) {
       setStreaming(null);
       if (chatId === id && draft === sentDraft) {
         showError(`Could not send the message: ${describe(error)}`);
+      }
+      if (error instanceof TypeError) {
+        lost();
+        if (id !== null) {
+          unconfirmed = { chatId: id, content, count };
+          if (loadedId === id) loadedId = null; // look again once the Mac is back
+        }
       }
       // A 409 means another tab's reply is in progress: learn about it now.
       replyStatus.poll();
@@ -602,6 +646,7 @@ export function createConversation(elements) {
       }
       if (!finished) addNote(assistant, "error", "The reply was cut off.");
     } catch {
+      finished = false;
       addNote(assistant, "error", "The connection to the app was lost.");
     } finally {
       // Frames don't run in a hidden tab, so the last text is rendered here, not left pending.
@@ -611,8 +656,15 @@ export function createConversation(elements) {
       }
       assistant.classList.remove("streaming");
       setStreaming(null);
-      // The stream ends only once the reply is saved, so the app is free again.
-      if (remote().chat_id === id) replyStatus.set(IDLE);
+      if (finished) {
+        // The stream ends only once the reply is saved, so the app is free again.
+        if (remote().chat_id === id) replyStatus.set(IDLE);
+      } else {
+        // The reply may be going on, or saved by now: show what the server has.
+        lost();
+        replyStatus.poll();
+        if (chatId === id) show(id);
+      }
     }
   }
 
@@ -628,6 +680,7 @@ export function createConversation(elements) {
       if (!response.ok) throw new Error(await errorMessage(response));
     } catch (error) {
       showError(`Could not stop the reply: ${describe(error)}`);
+      if (error instanceof TypeError) lost();
     } finally {
       stopButton.disabled = false;
       // This tab's own stream ends with a "stopped" event; another tab's reply is
@@ -637,6 +690,10 @@ export function createConversation(elements) {
   }
 
   function onStatus(before, next, polled) {
+    if (polled && streaming?.accepted) {
+      pollsAfterEnd = next.chat_id === streaming.chatId ? 0 : pollsAfterEnd + 1;
+      if (pollsAfterEnd >= POLLS_TO_GIVE_UP) streaming.giveUp();
+    }
     if (polled && next.chat_id !== before.chat_id && streaming === null) {
       // A reply started from another tab: its message may have renamed its chat.
       if (next.chat_id !== null) onSent(next.chat_id);
@@ -671,6 +728,11 @@ export function createConversation(elements) {
       return chatId;
     },
   };
+  clearOnReturn(errorBox);
+  onReturn(({ wasAway }) => {
+    if (wasAway && streaming && !streaming.accepted) streaming.giveUp();
+    else if (chatId !== null && loadedId !== chatId) show(chatId);
+  });
   replyStatus.listeners.add(onStatus);
   replyStatus.start();
   updateControls();
