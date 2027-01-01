@@ -448,20 +448,39 @@
   .text-picture { margin: 1.2em 0; }
   .picture-scroller { overflow: auto hidden; overscroll-behavior-x: contain; border-radius: 6px; background: #fff; }
   .text-page img { background: #fff; cursor: zoom-in; -webkit-user-select: none; user-select: none; }
-  .picture-scroller > img { display: block; height: auto; margin: 0 auto; }
+  .picture-frame { position: relative; isolation: isolate; }
+  .picture-frame > img { display: block; width: 100%; height: auto; }
+  .picture-scroller > .picture-frame { display: block; margin: 0 auto; }
   /* Fitted to the width, unless that would blow a small drawing up. */
-  .text-picture.figure img { width: min(100%, var(--width) * 0.9); }
-  .text-picture.page img { width: 100%; }
+  .text-picture.figure .picture-frame { width: min(100%, var(--width) * 0.9); }
+  .text-picture.page .picture-frame { width: 100%; }
   /* At a readable size, scrolling sideways; fitted if it is only a little too wide. */
-  .text-picture:is(.formula, .table, .unsure) img {
+  .text-picture:is(.formula, .table, .unsure) .picture-frame {
     --full: calc(var(--width) * 0.72);
     width: var(--full);
     max-width: calc(100% + max(0px, (var(--full) - 116%) * 9999));
   }
-  .text-picture.formula img { --full: calc(var(--width) * 0.8); }
-  .inline-picture { width: auto; max-width: 100%; }
+  .text-picture.formula .picture-frame { --full: calc(var(--width) * 0.8); }
+  .inline-picture { display: inline-block; max-width: 100%; }
+  .inline-picture > img { height: 100%; }
   .text-page figcaption { margin-top: 0.4em; color: var(--fg-muted); font-size: 0.82em; text-align: center; }
   .text-page figcaption:first-child { margin: 0 0 0.4em; }
+
+  /* Highlights (text-highlights.js). In both themes the colour is the one on white paper, with
+     ink that is easy to read on it. None of this may change the size of anything. */
+  .text-page .highlighted {
+    border-radius: 0;
+    background: var(--mark);
+    box-shadow: 0.5px 0 var(--mark); /* closes the seams that rounding leaves in a run */
+    color: var(--mark-ink);
+  }
+  /* As far down or up as the text beside it. Inside a line this takes no room. */
+  .text-page .highlighted.sup { padding-bottom: 0.42em; }
+  .text-page .highlighted.sub { padding-top: 0.42em; }
+  /* Over a picture, like a marker on paper: the darker of ink and colour shows. The layer as a
+     whole is blended, so that of two marks the upper one shows. */
+  .picture-marks { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
+  .picture-marks > span { position: absolute; }
 
   /* A picture on the whole screen (picture-view.js). */
   .picture-view {
@@ -484,6 +503,7 @@
   .picture-view-header .icon-button { color: var(--fg); font-size: 20px; }
   .picture-view-stage {
     position: relative;
+    isolation: isolate;
     flex: 1;
     min-height: 0;
     margin: 0 var(--safe-right) 0 var(--safe-left);

@@ -29,6 +29,7 @@ This starts **phone mode**: the app also listens on your home network and prints
 On the phone, a book with a text layer opens as text that wraps to the screen, in one continuous scroll. A line with a page number marks where each PDF page starts.
 
 - **Pictures.** Diagrams, tables, formulas and anything the app isn't sure about are pictures of the original page. Code, tables and wide formulas scroll sideways. Tap a picture to see it full screen: pinch or double-tap to zoom, drag to move, ✕ to close.
+- **Highlights** made on the Mac show on the same words and pictures. On the phone you can't add or change them. Changes made on the Mac appear when you scroll or come back to the app.
 - **Text size.** Tap **Aa**. The phone remembers the size.
 - **Original** shows the PDF page you're on, and **Text** goes back. The phone remembers the choice for each book. Use it when something looks wrong: text mode leaves out colours, underlines and links, and may misread an unusual layout.
 

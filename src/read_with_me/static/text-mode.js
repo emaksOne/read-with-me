@@ -1,8 +1,9 @@
 // Text mode: the book's pages as text that wraps to the phone's screen, with pictures for
 // what isn't text. One of the views in book-view.js, which also describes what a view is.
 // The Mac converts the pages (text_mode_api.py); page-window.js keeps the few near the
-// screen and the reader's place, text-blocks.js turns a page into elements, and
-// picture-view.js shows a picture on the whole screen.
+// screen and the reader's place, text-blocks.js turns a page into elements,
+// text-highlights.js colours what is highlighted, and picture-view.js shows a picture on the
+// whole screen.
 
 import { errorMessage } from "./api.js";
 import { dataArrived, lost, onReturn, unpaired, unreachable } from "./connection.js";
@@ -11,6 +12,7 @@ import { createTextModeSource } from "./passage.js";
 import { clearSelection } from "./phone.js";
 import { createPictureView } from "./picture-view.js";
 import { buildBlocks, pageText } from "./text-blocks.js";
+import { createTextHighlights } from "./text-highlights.js";
 
 const TEXT_SIZES = [14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30]; // px
 const DEFAULT_TEXT_SIZE = 19;
@@ -93,23 +95,23 @@ function createTextSize({ button, panel, onChange }) {
 /**
  * Wires text mode to its DOM. onShowOriginal() runs when the reader asks for the original of a
  * page that has no text; onNoText() if the whole book turns out to have none.
- *
- * onPageShown({ page, element, items }) runs with each page as it is built, before it is
- * measured; items are its words and pictures with their boxes (see buildBlocks). Pages come
- * and go while the reader scrolls: the view's pages are the ones there now.
  */
 export function createTextView({
   container, sizeButton, sizePanel, onPageChange, onError, onShowOriginal, onNoText,
-  onPageShown = () => {},
 }) {
   let book = null;
   let loadTimer = 0;
   const loading = new Map(); // page → AbortController
   const converted = new Map(); // page → its JSON, used last comes last
   const failed = new Set(); // pages that wait for the Mac's return or a tap on Try again
-  const built = new Map(); // page → { page, element, items }
 
   const pictureView = createPictureView();
+  const highlights = createTextHighlights({
+    onChange(page) {
+      const open = pictureView.picture;
+      if (open?.page === page) pictureView.mark(highlights.marksOn(page, open.id));
+    },
+  });
   const textSize = createTextSize({
     button: sizeButton,
     panel: sizePanel,
@@ -124,14 +126,16 @@ export function createTextView({
     onPageChange,
     onWindowChange() {
       for (const [page, request] of loading) if (!pages.has(page)) request.abort();
-      for (const page of built.keys()) if (!pages.has(page)) built.delete(page);
       for (const page of failed) if (!pages.has(page)) failed.delete(page);
       // What is in memory goes in at once; the rest is asked for.
       for (const page of pages.unfilled()) if (converted.has(page)) fill(page);
       loadSoon();
     },
     onRest(place) {
-      if (book) store(placeKey(book.id), JSON.stringify(place));
+      if (!book) return;
+      store(placeKey(book.id), JSON.stringify(place));
+      // The Mac may have changed them since the page was built.
+      highlights.refreshVisible();
     },
   });
 
@@ -170,9 +174,7 @@ export function createTextView({
           lost();
         });
       }
-      const shown = { page, element, items };
-      built.set(page, shown);
-      onPageShown(shown);
+      highlights.show(book.id, { page, element, items, version: content.version });
       return items;
     });
   }
@@ -206,6 +208,7 @@ export function createTextView({
       zoomUrl: pictureUrl(content, picture.id, "zoom"),
       chatUrl: pictureUrl(content, picture.id, "chat"),
     });
+    pictureView.mark(highlights.marksOn(content.page, picture.id));
   }
 
   // Loading ---------------------------------------------------------------
@@ -322,7 +325,7 @@ export function createTextView({
     loading.clear();
     converted.clear();
     failed.clear();
-    built.clear();
+    highlights.clear();
     pictureView.close();
     textSize.close();
     sizeButton.hidden = true;
@@ -370,8 +373,5 @@ export function createTextView({
       return book && { page: pages.currentPage };
     },
     damaged: false, // every page repairs itself
-    get pages() {
-      return [...built.values()];
-    },
   };
 }

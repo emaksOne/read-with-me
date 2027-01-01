@@ -85,7 +85,7 @@ picture: {id, box, width, height (pixels), text, width_em}   inside a line: heig
 - `book-view.js`: the open book. It keeps the page, the bar and the switch, and asks the view showing now. Its header says what a view is; `viewer.js` (original pages, loads pdf.js) and `text-mode.js` are the two.
 - `text-mode.js` loads pages and says what went wrong with them; `page-window.js` keeps only the pages near the screen and holds the reader's place; `text-blocks.js` turns a page's JSON into elements and a selection into clean text; `picture-view.js` is the full-screen picture.
 - **For 034**: `picture-view.js` has `actions`, an empty element under the picture that takes no room until it has a button, and `picture`, what is open: `{bookId, page, id, box, label, text, chatUrl, …}`. `chatUrl` is the PNG for the screenshot endpoint. `createTextView()` in `text-mode.js` creates the view: add the button there, with a callback passed in the `text` options in `app.js`.
-- **For 035**: pass `onPageShown` in the same `text` options. It gets each page as it is built, `{page, element, items}`, before it is measured. The text view's `pages` are the ones there now. `items` are all words and pictures in reading order, `{element, box, kind: "word" | "picture"}`. Pages come and go while scrolling, so draw in `onPageShown`, and don't change a page's height afterwards.
+- `text-highlights.js` (035) colours each page as it is built, before it is measured. It uses the `items` of `buildBlocks()`: all words and pictures in reading order, `{element, box, kind}`. Nothing may change a page's height afterwards.
 - Selected text leaves out page markers, drawn bullets and the words in large pictures. Code keeps its lines and indentation.
 
 ## Acceptance criteria
