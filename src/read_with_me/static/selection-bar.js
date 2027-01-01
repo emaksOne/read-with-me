@@ -234,8 +234,8 @@ export function createSelectionBar({
   bar.append(busyNote, targetButtons, addButton, quickButton, translateButton);
   host.append(bar);
   document.body.append(host);
-  const chats = createChoiceSheet(host);
-  const languages = createChoiceSheet(host, { centered: true });
+  const chatSheet = createChoiceSheet(host);
+  const languageSheet = createChoiceSheet(host, { centered: true });
   const translation = createTranslateSheet(host);
 
   let passage = null; // what the bar is shown for
@@ -264,7 +264,7 @@ export function createSelectionBar({
     );
     if (others.length > 0) {
       const chooseChat = (picked) =>
-        openChoices(chats, {
+        openChoices(chatSheet, {
           title: "Add to chat",
           options: others,
           onPick: (target) => onAddSelection(picked, target),
@@ -278,8 +278,8 @@ export function createSelectionBar({
 
   function show(found) {
     passage = found;
-    chats.close();
-    languages.close();
+    chatSheet.close();
+    languageSheet.close();
     translation.close();
     targetButtons.hidden = found.from !== "book";
     if (!targetButtons.hidden) updateTargets();
@@ -322,7 +322,7 @@ export function createSelectionBar({
     const bookId = getBookId();
     if (bookId === null) return;
     const last = rememberedTarget();
-    openChoices(languages, {
+    openChoices(languageSheet, {
       title: "Translate to",
       options: LANGUAGES.map(({ code, label }) => ({
         label, value: code, note: code === last ? "Last used" : "",

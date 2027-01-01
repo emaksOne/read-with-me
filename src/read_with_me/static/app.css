@@ -9,7 +9,7 @@
   --error: #c4291c;
   --notice: #8a5a00;
   /* Shapes: buttons, tabs and one-line fields; rows and boxes inside a card; popups, dialogs,
-     the composer and messages; thumbnails and inline code. */
+     the composer and messages; small pictures and inline code. */
   --radius-pill: 999px;
   --radius-control: 12px;
   --radius-card: 18px;
@@ -220,7 +220,10 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 .round-button.stop { background: var(--fg); color: var(--bg); }
 /* A fill of the text color would not show on it. */
-.round-button.stop:is(:hover, :active):not(:disabled) { background: color-mix(in srgb, var(--fg) 80%, var(--bg)); }
+@media (hover: hover) {
+  .round-button.stop:hover:not(:disabled) { background-color: color-mix(in srgb, var(--fg) 85%, var(--bg)); }
+}
+.round-button.stop:active:not(:disabled) { background-color: color-mix(in srgb, var(--fg) 70%, var(--bg)); }
 
 .theme-toggle .icon-moon, .theme-toggle[data-theme="dark"] .icon-sun { display: none; }
 .theme-toggle[data-theme="dark"] .icon-moon { display: block; }
@@ -512,6 +515,8 @@ body.resizing .viewer-container { pointer-events: none; }
 }
 .color-swatch:hover,
 .color-custom:hover { box-shadow: 0 0 0 3px var(--fill-hover); }
+.color-swatch:active,
+.color-custom:active { box-shadow: 0 0 0 3px var(--fill-press); }
 .color-custom:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .color-swatch[aria-pressed="true"] { border-color: var(--fg); }
 /* A rainbow circle; the native input is invisible on top of it and still opens the picker. */
@@ -1025,6 +1030,8 @@ body.resizing .viewer-container { pointer-events: none; }
   background: #fff;
   cursor: zoom-in;
 }
+.shot-open:hover { border-color: var(--fg-muted); }
+.shot-open:active { opacity: 0.8; }
 .shot-thumb { display: block; max-width: 160px; max-height: 120px; }
 
 .image-dialog { max-width: min(90vw, 1200px); }
@@ -1055,6 +1062,7 @@ body.resizing .viewer-container { pointer-events: none; }
   cursor: pointer;
 }
 .quote-page:hover { text-decoration: underline; }
+.quote-page:active { opacity: 0.6; }
 .quote-source { color: var(--fg-muted); font-size: 12px; }
 .quote-text { max-height: 12em; overflow-y: auto; }
 
@@ -1225,7 +1233,7 @@ body.resizing .viewer-container { pointer-events: none; }
   cursor: pointer;
 }
 .bookmark-more:hover { color: var(--fg); }
-.bookmark-control .bookmark-default { cursor: default; opacity: 1; }
+.bookmark-default { cursor: default; opacity: 1; }
 .bookmark-default-tag {
   flex: none;
   margin-right: 6px;

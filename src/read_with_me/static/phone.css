@@ -46,7 +46,7 @@
   .icon-button:hover { color: var(--fg-muted); } /* a tap leaves it hovered */
   .icon-button svg { width: 24px; height: 24px; }
   .button { min-height: 44px; padding: 6px 18px; font-size: 16px; }
-  /* 44px for a thumb, but drawn 8px lower: the border is see-through. */
+  /* 44px high for a thumb, but drawn 36px high: the border is see-through. */
   .page-input, .select, .thread-menu-button, .chat-tab {
     min-height: 44px;
     border: solid transparent;
@@ -54,6 +54,7 @@
     background-clip: padding-box;
   }
   .page-input, .select, .thread-menu-button { background-color: var(--fill-hover); }
+  .select:active { background-color: var(--fill-press); }
   .round-button { width: 44px; height: 44px; border: 4px solid transparent; background-clip: padding-box; }
 
   /* The message about the Mac (connection.js), above everything else. It is the part next
@@ -206,7 +207,6 @@
     min-height: calc(var(--bar-height) + var(--safe-top));
     padding: var(--safe-top) calc(var(--safe-right) + 4px) 0 calc(var(--safe-left) + 16px);
   }
-  .library .pane-header h2, .chat > .pane-header h2 { font-size: 15px; }
   #library .pane-body {
     display: block;
     padding: 8px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 16px) calc(var(--safe-left) + 12px);
@@ -232,7 +232,15 @@
   /* Sideways only: a single pixel sticking out would let a finger drag the row up and down. */
   .chat-tabs { overflow-y: hidden; scrollbar-width: none; touch-action: pan-x; }
   .chat-tab { max-width: 220px; }
-  .chat-tab-label { min-height: 44px; margin: -4px 0; padding: 6px 16px; font-size: 15px; }
+  .chat-tab-label {
+    min-height: 44px;
+    margin: -4px 0;
+    padding: 2px 16px;
+    border: solid transparent;
+    border-width: 4px 0;
+    background-clip: padding-box;
+    font-size: 15px;
+  }
   .thread-bar {
     flex: none;
     padding: 0 calc(var(--safe-right) + 12px) 0 calc(var(--safe-left) + 12px);
@@ -248,7 +256,7 @@
   .model-picker, .model-picker .select { font-size: 16px; }
   .messages-scroller { overflow-x: hidden; }
   .message-note, .quote-page, .quote-source, .artifact-chip { font-size: 14px; }
-  .quote-page { min-height: 32px; }
+  .quote-page { min-width: 44px; min-height: 44px; margin: -6px 0; text-align: left; }
   .artifact-chip { padding-block: 0; }
   .artifact-chip.screenshot { padding-block: 4px; }
   .artifact-remove { width: 44px; height: 44px; margin-right: -4px; }
