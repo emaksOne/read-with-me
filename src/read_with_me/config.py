@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast, get_args
 
+from read_with_me.phone_network import PhoneNetwork
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_PREFIX = "READ_WITH_ME_"
 
@@ -33,6 +35,8 @@ class Config:
     allow_api_key: bool = False
     # Whether ANTHROPIC_API_KEY was present in the environment the config was read from.
     api_key_present: bool = False
+    # Set in phone mode only, which --phone alone turns on: where paired phones find this Mac.
+    phone: PhoneNetwork | None = None
 
     def __post_init__(self) -> None:
         if not _is_ipv4_loopback(self.host):
@@ -52,6 +56,11 @@ class Config:
                 "To fix it, run:  unset ANTHROPIC_API_KEY\n"
                 f"If you do want API billing, set {ENV_PREFIX}ALLOW_API_KEY=true."
             )
+
+    @property
+    def bind_address(self) -> str:
+        """What the server listens on: every network in phone mode, otherwise this Mac only."""
+        return "0.0.0.0" if self.phone else self.host
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> "Config":

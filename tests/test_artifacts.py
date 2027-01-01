@@ -6,6 +6,7 @@ from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.provider import Done, ProviderError, SessionNotFound, SessionStarted, TextDelta
 from tests.chat_helpers import add_book, ask, history, new_chat, user_text
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 
 
@@ -35,7 +36,7 @@ def test_pending_text_artifacts_are_kept_per_chat_across_a_restart(
     assert created["kind"] == "text"
     assert created["page"] == 2
     assert created["message_id"] is None
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         assert pending(restarted, chat["id"]) == [
             ("A gradient is a vector.", 2),
             ("Backprop applies the chain rule.", 3),

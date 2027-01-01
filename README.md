@@ -10,6 +10,24 @@ uv run read-with-me
 
 uv creates the project's virtual environment with its own managed Python 3.12 (the system Python is never used), then the app starts on http://127.0.0.1:8000 and opens your browser.
 
+## Read on your iPhone
+
+```sh
+uv run read-with-me --phone
+```
+
+This starts **phone mode**: the app also listens on your home network and prints a QR code. Scan it with the iPhone's camera while both devices are on the same Wi-Fi. That pairs the phone, and the app opens in Safari.
+
+- You scan only once. The phone stays paired across restarts, and each use renews the pairing. Bookmark the page to return to it.
+- The QR code uses the Mac's `.local` name, which doesn't change. If the phone can't open it, use the printed link with the IP address. The phone pairs with each of the two addresses separately.
+- Devices that aren't paired see only a page that explains how to pair. The Mac's own browser never needs pairing.
+- If macOS asks whether to accept incoming network connections, allow it.
+- To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get a new QR code.
+
+**The traffic is not encrypted.** The app uses plain HTTP, so someone on the same Wi-Fi with the right tools could read the pages and chats you load, and copy the pairing. Use phone mode only on a network you trust, never on public Wi-Fi. Treat the QR code and the printed links like a password.
+
+Without `--phone`, the app can be reached only from the Mac.
+
 ## Configuration
 
 Set any of these environment variables:
@@ -17,7 +35,7 @@ Set any of these environment variables:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `READ_WITH_ME_DATA_DIR` | `./data` | Where books, chats and the SQLite database live (git-ignored) |
-| `READ_WITH_ME_HOST` | `127.0.0.1` | Bind address. Only IPv4 loopback (127.x.x.x) is accepted |
+| `READ_WITH_ME_HOST` | `127.0.0.1` | Bind address. Only IPv4 loopback (127.x.x.x) is accepted; to use a phone, start with `--phone` |
 | `READ_WITH_ME_PORT` | `8000` | Port |
 | `READ_WITH_ME_DEFAULT_MODEL` | `sonnet` | Model for new chats: `sonnet`, `opus` or `haiku` |
 | `READ_WITH_ME_WEB_SEARCH` | `true` | Let the assistant search the web |

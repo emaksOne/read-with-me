@@ -6,9 +6,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import RequestResponseEndpoint
 
+from read_with_me.access_gate import AccessGate
 from read_with_me.artifacts_api import router as artifacts_router
 from read_with_me.bookmarks_api import router as bookmarks_router
 from read_with_me.books_api import router as books_router
@@ -18,6 +20,7 @@ from read_with_me.claude_provider import ClaudeProvider
 from read_with_me.config import Config
 from read_with_me.highlights_api import router as highlights_router
 from read_with_me.ingestion import backfill_table_of_contents
+from read_with_me.pairing import Pairing
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
 from read_with_me.storage import Storage
@@ -62,12 +65,17 @@ def create_app(config: Config, provider: ChatProvider | None = None) -> FastAPI:
     app = FastAPI(title="Read With Me", lifespan=lifespan)
 
     @app.middleware("http")
-    async def revalidate_frontend(request, call_next):
+    async def revalidate_frontend(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
         # Frontend files are always revalidated, so edits show up on a plain reload.
         response = await call_next(request)
         if not request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
+
+    # Added last, so it stands in front of everything above and every route below.
+    app.add_middleware(AccessGate, pairing=Pairing(config.data_dir), phone=config.phone)
 
     app.include_router(books_router)
     app.include_router(chats_router)

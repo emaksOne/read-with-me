@@ -1,10 +1,25 @@
+import re
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
+import httpx2
 import pytest
 from fastapi import FastAPI
 
-from read_with_me.__main__ import run
+from read_with_me.__main__ import make_server, run
+from read_with_me.app import create_app
 from read_with_me.config import Config
+from read_with_me.pairing import Pairing
+from read_with_me.phone_network import PhoneNetwork
+from read_with_me.provider import Done, TextDelta
+from tests.clients import MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
+from tests.fake_provider import FakeProvider, Pause
+from tests.pdf_fixtures import text_pdf
 
 
 class RecordingServe:
@@ -107,3 +122,153 @@ def test_refuses_unknown_default_model(
     assert exit_code != 0
     assert serve.calls == []
     assert "sonet" in capsys.readouterr().err
+
+
+# --- Phone mode
+
+
+def start(
+    env: dict[str, str], serve: RecordingServe, *arguments: str, network: PhoneNetwork = NETWORK
+) -> int:
+    return run(env, arguments, serve=serve, find_network=lambda: network)
+
+
+def test_normal_start_never_listens_beyond_the_mac(
+    serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    start(base_env, serve)
+
+    [(_, config)] = serve.calls
+    assert config.phone is None
+    assert config.bind_address == "127.0.0.1"
+    assert "/pair" not in capsys.readouterr().out
+
+
+def test_phone_flag_listens_on_the_network_and_prints_working_links(
+    serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert start({**base_env, "READ_WITH_ME_PORT": "8123"}, serve, "--phone") == 0
+
+    [(app, config)] = serve.calls
+    assert config.bind_address == "0.0.0.0"
+    output = capsys.readouterr().out
+    assert "█" in output
+    links = re.findall(r"http://\S+/pair\S+", output)
+    assert [link.split("/pair")[0] for link in links] == [
+        f"http://{MAC_NAME}:8123",
+        f"http://{MAC_IP}:8123",
+    ]
+    with mac_client(app):
+        for host, link in zip([MAC_NAME, MAC_IP], links):
+            assert 'id="library"' in other_device(app, host).get(link).text
+
+
+def test_phone_mode_without_a_network_prints_only_the_name(
+    serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    start(base_env, serve, "--phone", network=PhoneNetwork(MAC_NAME, ip_address=None))
+
+    assert len(re.findall(r"http://\S+/pair", capsys.readouterr().out)) == 1
+
+
+def test_phone_mode_still_refuses_another_host_setting(
+    serve: RecordingServe, base_env: dict[str, str]
+) -> None:
+    assert start({**base_env, "READ_WITH_ME_HOST": "0.0.0.0"}, serve, "--phone") != 0
+    assert serve.calls == []
+
+
+def test_the_link_stays_the_same_until_a_reset(
+    serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def printed_links() -> list[str]:
+        start(base_env, serve, "--phone")
+        return re.findall(r"http://\S+/pair\S+", capsys.readouterr().out)
+
+    first = printed_links()
+    assert printed_links() == first
+
+    assert start(base_env, serve, "--reset-phone") == 0
+
+    assert len(serve.calls) == 2  # a reset alone doesn't start the app
+    assert set(printed_links()).isdisjoint(first)
+
+
+def test_secret_is_readable_only_by_the_user(serve: RecordingServe, base_env: dict[str, str]) -> None:
+    secret_file = Path(base_env["READ_WITH_ME_DATA_DIR"]) / "phone_secret"
+    start(base_env, serve, "--phone")
+    assert secret_file.stat().st_mode & 0o777 == 0o600
+
+    secret_file.chmod(0o644)
+    start(base_env, serve, "--phone")
+    assert secret_file.stat().st_mode & 0o777 == 0o600
+
+
+# --- The real server
+
+
+@contextmanager
+def running(app: FastAPI, config: Config) -> Iterator[str]:
+    """The app behind the real server on a free port, listening on the Mac only."""
+    server = make_server(app, config)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]})
+        thread.start()
+        try:
+            while not server.started:
+                assert thread.is_alive()
+                time.sleep(0.01)
+            yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            thread.join()
+
+
+def test_server_keeps_the_secret_out_of_its_logs_and_ignores_proxy_headers(
+    config: Config, capfd: pytest.CaptureFixture[str]
+) -> None:
+    config = replace(config, phone=NETWORK)
+    secret = Pairing(config.data_dir).secret()
+    encoded = "".join(f"%{ord(character):02X}" for character in secret)
+    app = create_app(config, provider=FakeProvider())
+
+    with running(app, config) as url, httpx2.Client(base_url=url) as mac:
+        assert mac.get(f"/pair?key={secret}").status_code == 303
+        for path in [
+            f"/pair?key={secret}x",
+            f"/pair?key={secret[:-4]}",
+            f"/pair?key={encoded}",
+            f"/pair?{secret}",
+            f"/pair/{secret}",
+            f"/pair{secret[:-4]}",
+            f"//PAIR%3Fkey={secret}",
+            f"/{secret}",
+            f"/{encoded}",
+            f"/api/books?key={secret}",
+        ]:
+            mac.get(path)
+        assert mac.get("/api/books", headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 200
+
+    logged = "".join(capfd.readouterr())
+    assert "GET /api/books" in logged
+    assert secret[:-4] not in logged
+    assert encoded[:30] not in logged
+
+
+def test_replies_stream_through_the_gate_as_they_are_written(config: Config) -> None:
+    provider = FakeProvider()
+    provider.will_reply(TextDelta("First"), Pause(1.5), TextDelta("second"), Done())
+    app = create_app(config, provider=provider)
+
+    with running(app, config) as url, httpx2.Client(base_url=url) as mac:
+        files = {"file": ("a.pdf", text_pdf(["text"]), "application/pdf")}
+        book = mac.post("/api/books", files=files).json()
+        chat = mac.post(f"/api/books/{book['id']}/chats").json()
+        started = time.monotonic()
+        body = {"content": "Hi", "current_page": 1}
+        with mac.stream("POST", f"/api/chats/{chat['id']}/messages", json=body) as response:
+            for text in response.iter_text():
+                if "First" in text:
+                    break
+            assert time.monotonic() - started < 1
