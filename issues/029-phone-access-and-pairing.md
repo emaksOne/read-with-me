@@ -19,7 +19,7 @@ The app refuses any address except loopback, because it has no login: anyone who
 - **Every request from another device needs the cookie**: API, book files and frontend. Without it, only a short "Scan the QR code on your Mac" page is served.
 - **The Mac's own browser** works without pairing, also in phone mode.
 - **Pairing lasts** until `uv run read-with-me --reset-phone`, which makes a new secret and disconnects every paired device.
-- **Address**: the QR link uses the Mac's `.local` name, so a saved bookmark survives IP changes. A link with the plain IP address is printed too, in case the name doesn't resolve.
+- **Address** (changed by 037): the QR link uses `read-with-me.local`, a name the app announces itself, so a saved bookmark survives IP changes. macOS doesn't always announce the Mac's own `.local` name. A link with the plain IP address is printed too, in case the name doesn't resolve.
 
 ## Implementation notes
 
@@ -27,7 +27,7 @@ The app refuses any address except loopback, because it has no login: anyone who
 - Cookie: `HttpOnly`, `SameSite=Strict`, long-lived and renewed on use. `Secure` is impossible over HTTP.
 - Decide "the Mac itself" by the connection's peer address, never by a header such as `X-Forwarded-For`; make sure uvicorn's proxy headers are off.
 - Check the `Host` header against the known names and addresses, so another website can't reach the app through DNS rebinding.
-- The cookie belongs to one address: the `.local` name and the IP address pair separately. A Home Screen icon may also not share Safari's cookie. Test on the device; if so, document pairing from the Home Screen or let the pairing page accept a typed code.
+- The cookie belongs to one address: `read-with-me.local` and the IP address pair separately. A Home Screen icon may also not share Safari's cookie. Test on the device; if so, document pairing from the Home Screen or let the pairing page accept a typed code.
 - Cover the gate in one place (middleware), so new routes are protected by default.
 
 ## Acceptance criteria
@@ -50,10 +50,10 @@ None
 The Mac and the iPhone must be on the same Wi-Fi, with any VPN off.
 
 1. On the Mac, run `uv run read-with-me --phone`. If macOS asks about incoming connections, allow them.
-2. Before pairing, open `http://<name>.local:8000/` in Safari on the iPhone, using the name printed in the terminal. Only "Scan the QR code on your Mac" should show. If the page doesn't open at all, the name doesn't resolve: try `http://<IP address>:8000/` and note it here. The name could not be resolved from the agent's session on the Mac, so this step matters.
+2. Before pairing, open `http://read-with-me.local:8000/` in Safari on the iPhone. Only "Scan the QR code on your Mac" should show. If the page doesn't open at all, the name doesn't resolve: try `http://<IP address>:8000/` and note it here.
 3. Scan the QR code with the Camera app and open the link. The app should open, and the address bar should show no `/pair` and no `key`. Reload: it should still open.
 4. Open the printed IP address link on the phone. It should pair separately and open the app.
-5. **Home Screen icon**: in Safari, at the `.local` address, tap Share > Add to Home Screen, then open the app from the icon.
+5. **Home Screen icon**: in Safari, at `read-with-me.local`, tap Share > Add to Home Screen, then open the app from the icon.
    - The app opens: the icon shares or copies Safari's cookie. Close it, restart the Mac app and open the icon again to make sure it lasts.
    - "Scan the QR code on your Mac" shows: the icon has its own cookies and can't be paired yet. Note it here. The follow-up is to let the pairing page accept a code.
 6. Quit the app with Ctrl+C and restart the iPhone. The next evening, start phone mode again and open the bookmark without scanning. The app should open.
