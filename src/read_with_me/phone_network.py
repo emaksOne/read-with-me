@@ -32,7 +32,7 @@ def join_phone_network() -> PhoneNetwork:
     return PhoneNetwork(_local_name(), _ip_address(), name_problem)
 
 
-def pairing_instructions(network: PhoneNetwork, port: int, secret: str) -> str:
+def pairing_instructions(network: PhoneNetwork, port: int, secret: str, code: str) -> str:
     """What the terminal shows when phone mode starts."""
 
     def link(host: str) -> str:
@@ -73,11 +73,15 @@ def pairing_instructions(network: PhoneNetwork, port: int, secret: str) -> str:
         ]
     lines += [
         "",
+        "An icon on the Home Screen pairs separately. Open it and type this code, which is new",
+        "at every start:",
+        f"  {code}",
+        "",
         "Keep the Mac's lid open and its charger connected: closing the lid puts it to sleep.",
         "The Mac stays awake while you read, for 2 hours at most. It may sleep after",
         "30 minutes without the phone. The screen can be off or locked.",
         "",
-        "Anyone with these links can use the app. To disconnect every phone:",
+        "Anyone with a link or the code can use the app. To disconnect every phone:",
         "  uv run read-with-me --reset-phone",
         "",
     ]

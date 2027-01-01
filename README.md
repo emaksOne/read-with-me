@@ -21,11 +21,13 @@ uv run read-with-me --phone
 This starts **phone mode**: the app also listens on your home network and prints a QR code. Scan it with the iPhone's camera while both devices are on the same Wi-Fi. That pairs the phone, and the app opens in Safari.
 
 - You scan only once. The phone stays paired across restarts, and each use renews the pairing. Bookmark the page to return to it.
+- To open the app like any other, tap Share > **Add to Home Screen** in Safari. The icon is a separate browser to iOS, so pair it once too: open it and type the 6-digit code printed below the QR code. The code is new each time phone mode starts, but the icon stays paired.
+- After 5 wrong codes, counted over all devices, typing a code is switched off until you restart phone mode. Paired devices and the QR code keep working. If you didn't type those codes, someone else on the Wi-Fi did.
 - The QR code opens `read-with-me.local`, a name the app announces on your network while phone mode runs. It keeps working when the Mac's IP address changes. If the phone can't open it, use the printed link with the IP address. The phone pairs with each address separately.
 - If the name can't be used, for example because another Mac on the network has it, the start message says so and the QR code has the IP address instead. Scan again if that address changes.
 - Devices that aren't paired see only a page that explains how to pair. The Mac's own browser never needs pairing.
 - If macOS asks whether to accept incoming network connections, allow it.
-- To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get a new QR code.
+- To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get new codes.
 
 ### Selected text
 
@@ -60,7 +62,7 @@ After that the app keeps running and the Mac sleeps by its own settings, which t
 
 When the phone can't reach the Mac, it says "Your Mac is asleep or phone mode is off". The message goes away and the page repairs itself once the Mac is back.
 
-**The traffic is not encrypted.** The app uses plain HTTP, so someone on the same Wi-Fi with the right tools could read the pages and chats you load, and copy the pairing. Use phone mode only on a network you trust, never on public Wi-Fi. Treat the QR code and the printed links like a password.
+**The traffic is not encrypted.** The app uses plain HTTP, so someone on the same Wi-Fi with the right tools could read the pages and chats you load, and copy the pairing. Use phone mode only on a network you trust, never on public Wi-Fi. Treat the QR code, the printed links and the 6-digit code like a password.
 
 Without `--phone`, the app can be reached only from the Mac.
 

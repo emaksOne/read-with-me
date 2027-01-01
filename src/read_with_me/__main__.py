@@ -19,7 +19,7 @@ from uvicorn.config import LOGGING_CONFIG
 
 from read_with_me.app import create_app
 from read_with_me.config import ENV_PREFIX, Config, StartupError
-from read_with_me.pairing import Pairing
+from read_with_me.pairing import Pairing, PairingCode
 from read_with_me.phone_network import (
     PAIRING_PATH,
     PhoneNetwork,
@@ -90,13 +90,17 @@ def run(
             raise StartupError(_already_running(config.port))
         if options.phone:
             config = replace(config, phone=join_network())
-        app = create_app(config)
+        code = PairingCode(pairing) if config.phone else None
+        app = create_app(config, pairing_code=code)
     except StartupError as error:
         print(f"Read With Me did not start.\n\n{error}", file=sys.stderr)
         return 1
-    if config.phone:
+    if config.phone and code:
+        instructions = pairing_instructions(
+            config.phone, config.port, pairing.secret(), code.text
+        )
         # Flushed, so it comes before the server's own output.
-        print(pairing_instructions(config.phone, config.port, pairing.secret()), flush=True)
+        print(instructions, flush=True)
     serve(app, config)
     return 0
 

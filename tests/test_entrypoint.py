@@ -15,7 +15,7 @@ from read_with_me.__main__ import make_server, run
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.keep_awake import KeepAwake
-from read_with_me.pairing import Pairing
+from read_with_me.pairing import Pairing, PairingCode
 from read_with_me.phone_network import PhoneNetwork
 from read_with_me.provider import Done, TextDelta
 from tests.clients import APP_NAME, MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
@@ -172,6 +172,26 @@ def test_phone_flag_listens_on_the_network_and_prints_working_links(
             assert 'id="library"' in other_device(app, host).get(link).text
 
 
+def printed_code(output: str) -> str:
+    [code] = re.findall(r"^ +(\d{3} \d{3})$", output, re.MULTILINE)
+    return str(code)
+
+
+def test_phone_mode_prints_a_code_that_pairs_and_is_new_at_every_start(
+    serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    codes = []
+    for _ in range(3):
+        start(base_env, serve, "--phone")
+        codes.append(printed_code(capsys.readouterr().out))
+    assert len(set(codes)) > 1
+
+    (app, _) = serve.calls[-1]
+    with mac_client(app):
+        icon = other_device(app, APP_NAME)
+        assert 'id="library"' in icon.post("/pair", data={"code": codes[-1]}).text
+
+
 def test_phone_mode_says_what_keeps_the_mac_awake(
     serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -301,11 +321,17 @@ def test_server_keeps_the_secret_out_of_its_logs_and_ignores_proxy_headers(
     config = replace(config, phone=NETWORK)
     secret = Pairing(config.data_dir).secret()
     encoded = "".join(f"%{ord(character):02X}" for character in secret)
+    code = PairingCode(Pairing(config.data_dir))
+    digits = code.text.replace(" ", "")
     keep_awake = KeepAwake(RecordingSleepBlocker())
-    app = create_app(config, provider=FakeProvider(), keep_awake=keep_awake)
+    app = create_app(config, provider=FakeProvider(), keep_awake=keep_awake, pairing_code=code)
 
     with running(app, config) as url, httpx2.Client(base_url=url) as mac:
         assert mac.get(f"/pair?key={secret}").status_code == 303
+        assert mac.post("/pair", data={"code": code.text}).status_code == 303
+        assert mac.post("/pair", data={"code": digits + "9"}).status_code == 403
+        for path in [f"/pair?code={digits}", f"/pair/{digits}", f"/{digits}", f"/?{digits}"]:
+            mac.get(path)
         for path in [
             f"/pair?key={secret}x",
             f"/pair?key={secret[:-4]}",
@@ -323,6 +349,8 @@ def test_server_keeps_the_secret_out_of_its_logs_and_ignores_proxy_headers(
 
     logged = "".join(capfd.readouterr())
     assert "GET /api/books" in logged
+    assert "POST /pair" in logged
+    assert digits not in logged and code.text not in logged
     assert secret[:-4] not in logged
     assert encoded[:30] not in logged
 

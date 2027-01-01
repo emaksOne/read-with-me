@@ -55,6 +55,6 @@ The Mac and the iPhone must be on the same Wi-Fi, with any VPN off.
 4. Open the printed IP address link on the phone. It should pair separately and open the app.
 5. **Home Screen icon**: in Safari, at `read-with-me.local`, tap Share > Add to Home Screen, then open the app from the icon.
    - The app opens: the icon shares or copies Safari's cookie. Close it, restart the Mac app and open the icon again to make sure it lasts.
-   - "Scan the QR code on your Mac" shows: the icon has its own cookies and can't be paired yet. Note it here. The follow-up is to let the pairing page accept a code.
+   - "Scan the QR code on your Mac" shows: the icon has its own cookies. **This is what happened on 2027-01-01.** Type the 6-digit code from the Mac's terminal; the steps are in 038.
 6. Quit the app with Ctrl+C and restart the iPhone. The next evening, start phone mode again and open the bookmark without scanning. The app should open.
 7. With the app still running, run `uv run read-with-me --reset-phone` in a second terminal and reload on the phone. "Scan the QR code on your Mac" should show. Restart phone mode and scan the new code to pair again.

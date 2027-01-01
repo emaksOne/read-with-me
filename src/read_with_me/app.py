@@ -21,7 +21,7 @@ from read_with_me.config import Config
 from read_with_me.highlights_api import router as highlights_router
 from read_with_me.ingestion import backfill_table_of_contents
 from read_with_me.keep_awake import Caffeinate, KeepAwake
-from read_with_me.pairing import Pairing
+from read_with_me.pairing import Pairing, PairingCode
 from read_with_me.phone_api import router as phone_router
 from read_with_me.provider import ChatProvider
 from read_with_me.replies_api import router as replies_router
@@ -39,10 +39,11 @@ def create_app(
     provider: ChatProvider | None = None,
     keep_awake: KeepAwake | None = None,
     page_worker: PageWorker | None = None,
+    pairing_code: PairingCode | None = None,
 ) -> FastAPI:
     """The app; provider defaults to Claude through the reader's subscription, keep_awake
     (used in phone mode only) to holding this Mac awake for real, page_worker to the process
-    that converts pages for text mode."""
+    that converts pages for text mode. Without a pairing_code only the QR link pairs."""
     chat_provider = provider if provider is not None else ClaudeProvider()
     awake = (keep_awake or KeepAwake(Caffeinate())) if config.phone else None
 
@@ -99,7 +100,9 @@ def create_app(
         return response
 
     # Added last, so it stands in front of everything above and every route below.
-    app.add_middleware(AccessGate, pairing=Pairing(config.data_dir), phone=config.phone)
+    app.add_middleware(
+        AccessGate, pairing=Pairing(config.data_dir), phone=config.phone, code=pairing_code
+    )
 
     app.include_router(books_router)
     app.include_router(chats_router)
