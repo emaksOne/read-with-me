@@ -2,6 +2,7 @@
 // selection. A word or short phrase also gets its meaning in the sentence it sits in.
 // The last few results are kept in local storage, so repeating a selection costs no call.
 
+import { failure, gotNoAnswer } from "./connection.js";
 import { placePopup } from "./highlights.js";
 import { createChoiceMenu } from "./menu.js";
 
@@ -14,16 +15,19 @@ export const DEFAULT_TARGET = "uk";
 
 const TARGET_KEY = "read-with-me.translate-target";
 
-/** The language last chosen for "Translate to" (Ukrainian until one is chosen). */
-export function lastTarget() {
+/** The language last chosen, or null until one is. */
+export function rememberedTarget() {
   try {
     const saved = localStorage.getItem(TARGET_KEY);
     if (LANGUAGES.some((l) => l.code === saved)) return saved;
   } catch {
-    // Storage blocked: fall back to the default.
+    // Storage blocked: nothing is remembered.
   }
-  return DEFAULT_TARGET;
+  return null;
 }
+
+/** The language last chosen for "Translate to" (Ukrainian until one is chosen). */
+export const lastTarget = () => rememberedTarget() ?? DEFAULT_TARGET;
 
 export function rememberTarget(code) {
   try {
@@ -88,12 +92,12 @@ export function storeTranslation(text, target, result, context = "") {
 
 // Context ---------------------------------------------------------------------
 
-/** The sentence a selected passage sits in, from the page's text layer (or the chat
- * message's text): the text between the previous and the next sentence end, cut to
+/** The sentence a selected passage sits in, from the page's text layer (or the
+ * paragraph in text mode, or the chat message's text): the text between the previous and the next sentence end, cut to
  * CONTEXT_MAX. Falls back to the passage. */
 export function sentenceAround(range, selectedText) {
   const layer = (range.startContainer.parentElement ?? range.startContainer)?.closest?.(
-    ".textLayer, .message-text",
+    ".textLayer, .text-block, .message-text",
   );
   if (!layer || !layer.contains(range.endContainer)) return selectedText;
   const before = document.createRange();
@@ -146,42 +150,28 @@ export function createTranslateMenu({ onTranslate, onResize }) {
 
 // Pop-up ----------------------------------------------------------------------
 
-function describeError(detail) {
+function describeError(error) {
+  if (gotNoAnswer(error)) return `The translation failed: ${failure(error)}`;
+  const { detail } = error;
   if (detail?.kind === "not_logged_in") return detail.message;
   if (detail?.kind === "usage_limit") return detail.message;
   return detail?.message ?? "The translation failed. Please try again.";
 }
 
 /**
- * Creates the result pop-up in the viewer's container.
- * Returns { translate({ bookId, text, context, target, rect }), hide() }.
+ * Gets translations, from the cache or the server, without saying where they appear:
+ * show(elements, request) runs with what to display at each step (progress, the result, or
+ * an error with Retry). Returns { translate(request), cancel() }; a request is
+ * { bookId, text, context, target }, and only the latest one is shown.
  */
-export function createTranslation({ container }) {
-  const popup = document.createElement("div");
-  popup.className = "translate-popup";
-  popup.hidden = true;
-  popup.setAttribute("role", "dialog");
-  popup.setAttribute("aria-label", "Translation");
-  // After the viewer div: pdf.js needs that to stay the container's first child.
-  container.append(popup);
+export function createTranslator({ show }) {
   let latest = 0; // a response for an earlier request is dropped
-
-  function hide() {
-    popup.hidden = true;
-    latest += 1;
-  }
 
   function line(className, text) {
     const element = document.createElement("div");
     element.className = className;
     element.textContent = text;
     return element;
-  }
-
-  function show(children, rect) {
-    popup.replaceChildren(...children);
-    popup.hidden = false;
-    placePopup(container, popup, rect);
   }
 
   function showResult(request, result) {
@@ -196,7 +186,7 @@ export function createTranslation({ container }) {
         line("translate-text", result.in_context),
       );
     }
-    show(children, request.rect);
+    show(children, request);
   }
 
   async function translate(request) {
@@ -206,7 +196,7 @@ export function createTranslation({ container }) {
       showResult(request, stored);
       return;
     }
-    show([line("translate-status", "Translating…")], request.rect);
+    show([line("translate-status", "Translating…")], request);
     try {
       const response = await fetch("/api/translate", {
         method: "POST",
@@ -235,11 +225,41 @@ export function createTranslation({ container }) {
       retry.className = "button";
       retry.textContent = "Retry";
       retry.addEventListener("click", () => translate(request));
-      show(
-        [line("translate-error", describeError(error.detail)), retry],
-        request.rect,
-      );
+      show([line("translate-error", describeError(error)), retry], request);
     }
+  }
+
+  return {
+    translate,
+    cancel() {
+      latest += 1;
+    },
+  };
+}
+
+/**
+ * Creates the result pop-up in the viewer's container.
+ * Returns { translate({ bookId, text, context, target, rect }), hide() }.
+ */
+export function createTranslation({ container }) {
+  const popup = document.createElement("div");
+  popup.className = "translate-popup";
+  popup.hidden = true;
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-label", "Translation");
+  // After the viewer div: pdf.js needs that to stay the container's first child.
+  container.append(popup);
+  const translator = createTranslator({
+    show(children, { rect }) {
+      popup.replaceChildren(...children);
+      popup.hidden = false;
+      placePopup(container, popup, rect);
+    },
+  });
+
+  function hide() {
+    popup.hidden = true;
+    translator.cancel();
   }
 
   // Captured and marked handled while shown, so Esc closes only this, not a thread popup under it.
@@ -257,5 +277,5 @@ export function createTranslation({ container }) {
     if (!popup.hidden && !popup.contains(event.target)) hide();
   });
 
-  return { translate, hide };
+  return { translate: translator.translate, hide };
 }

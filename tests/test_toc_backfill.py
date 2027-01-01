@@ -10,6 +10,7 @@ from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.ingestion import TEXT_FILENAME, book_dir
 from read_with_me.storage import Storage
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 from tests.pdf_fixtures import contents_page
 
@@ -32,7 +33,7 @@ def seed_book(config: Config, pages: list[str], *, write_text: bool = True) -> i
 @contextmanager
 def started(config: Config) -> Iterator[TestClient]:
     """The app after its start-up back-fill has finished."""
-    with TestClient(create_app(config, provider=FakeProvider())) as client:
+    with mac_client(create_app(config, provider=FakeProvider())) as client:
         assert cast(Any, client.app).state.toc_backfill_done.wait(10)
         yield client
 

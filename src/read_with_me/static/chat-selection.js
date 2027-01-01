@@ -6,14 +6,7 @@ import { onReplyStatus, replyInProgress } from "./conversation.js";
 import { placePopup } from "./highlights.js";
 import { createTranslateMenu } from "./translate.js";
 
-const BUSY_NOTE = "Wait for the reply in progress to finish.";
-
-/** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
-const cleanSelection = (text) =>
-  text.replace(/[ \t ]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
-
-/** The element a DOM position is in: the node itself, or a text node's parent. */
-const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+export const BUSY_NOTE = "Wait for the reply in progress to finish.";
 
 function menuItem(label) {
   const button = document.createElement("button");
@@ -25,12 +18,13 @@ function menuItem(label) {
 
 /**
  * Wires the popup for selections in the message lists mainList and threadList; it hangs
- * in container (the chat pane). onAdd(text, "main" | "thread") adds the passage to that
- * conversation's input; onQuickQuestion(text) starts a thread about it;
- * onTranslate({ text, range, rect, target }) translates it. Returns { hide() }.
+ * in container (the chat pane). source.read() gives the selected passage (see passage.js).
+ * onAdd(passage) adds it to the input of the conversation it is from;
+ * onQuickQuestion(passage) starts a thread about it;
+ * onTranslate(passage, { rect, target }) translates it. Returns { hide() }.
  */
 export function createChatSelection({
-  container, mainList, threadList, onAdd, onQuickQuestion, onTranslate,
+  container, mainList, threadList, source, onAdd, onQuickQuestion, onTranslate,
 }) {
   const popup = document.createElement("div");
   popup.className = "selection-popup";
@@ -50,8 +44,7 @@ export function createChatSelection({
   popup.append(actions);
   container.append(popup);
 
-  // { text, range, source: "main" | "thread" } while the popup is shown.
-  let passage = null;
+  let passage = null; // while the popup is shown
   let selectionRect = null;
   // Only a press that selected something shows the popup, not a click that left an old
   // selection in place.
@@ -74,30 +67,14 @@ export function createChatSelection({
     translateMenu.reset();
   }
 
-  /** The selection as { text, range, source } if it lies within one message list's
-   * messages, else null. */
-  function selectedPassage() {
-    const selection = document.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-    const range = selection.getRangeAt(0);
-    const start = elementOf(range.startContainer)?.closest(".message");
-    const end = elementOf(range.endContainer)?.closest(".message");
-    if (!start || !end) return null;
-    const list = start.parentElement;
-    if (end.parentElement !== list || (list !== mainList && list !== threadList)) return null;
-    const text = cleanSelection(selection.toString());
-    if (!text) return null;
-    return { text, range, source: list === mainList ? "main" : "thread" };
-  }
-
   function show() {
-    const found = selectedPassage();
+    const found = source.read();
     if (!found) {
       hide();
       return;
     }
-    passage = { ...found, range: found.range.cloneRange() };
-    const inThread = found.source === "thread";
+    passage = found;
+    const inThread = found.from === "thread";
     quickButton.hidden = inThread;
     translateMenu.row.hidden = inThread;
     translateMenu.list.hidden = true;
@@ -120,7 +97,7 @@ export function createChatSelection({
     const rect = selectionRect;
     const picked = passage;
     hide();
-    if (picked) onTranslate({ text: picked.text, range: picked.range, rect, target });
+    if (picked) onTranslate(picked, { rect, target });
   }
 
   for (const list of [mainList, threadList]) {
@@ -134,7 +111,7 @@ export function createChatSelection({
   }
   document.addEventListener("selectionchange", () => {
     selectedSincePress = true;
-    if (!popup.hidden && !selectedPassage()) hide();
+    if (!popup.hidden && !source.read()) hide();
   });
   document.addEventListener("mousedown", (event) => {
     if (popup.contains(event.target)) return;
@@ -156,12 +133,12 @@ export function createChatSelection({
 
   addButton.addEventListener("click", () => {
     const picked = take();
-    if (picked) onAdd(picked.text, picked.source);
+    if (picked) onAdd(picked);
   });
   quickButton.addEventListener("click", () => {
     if (replyInProgress()) return;
     const picked = take();
-    if (picked) onQuickQuestion(picked.text);
+    if (picked) onQuickQuestion(picked);
   });
   onReplyStatus(() => {
     if (!popup.hidden) updateQuickQuestion();

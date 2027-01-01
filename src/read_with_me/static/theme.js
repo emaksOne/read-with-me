@@ -26,6 +26,9 @@ function apply() {
   for (const link of document.querySelectorAll("link[data-hljs-theme]")) {
     link.disabled = link.dataset.hljsTheme !== theme;
   }
+  // The iPhone's status bar, next to the book's header.
+  document.querySelector('meta[name="theme-color"]').content =
+    getComputedStyle(root).getPropertyValue("--bg").trim();
   return theme;
 }
 

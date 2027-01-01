@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from read_with_me.app import create_app
 from read_with_me.config import Config
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 
 
@@ -45,5 +46,5 @@ def provider() -> FakeProvider:
 def client(config: Config, provider: FakeProvider) -> Iterator[TestClient]:
     """The app as the browser sees it, backed by a real temp dir and SQLite file,
     with the FakeProvider in place of Claude."""
-    with TestClient(create_app(config, provider=provider)) as test_client:
+    with mac_client(create_app(config, provider=provider)) as test_client:
         yield test_client

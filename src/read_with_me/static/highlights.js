@@ -3,7 +3,10 @@
 // zoom. They live in their own layer between the page image and the text layer and
 // never touch the text, so selection, find and "Add to" work through them.
 
+import { failure, gotNoAnswer, onReturn } from "./connection.js";
 import { isMac } from "./layout.js";
+import { cleanSelection } from "./passage.js";
+import { isPhone } from "./phone.js";
 
 export const PRESET_COLORS = [
   { name: "Yellow", value: "#ffe94d" },
@@ -128,9 +131,6 @@ export function placePopup(container, popup, rect, { keepInHeight = false } = {}
   popup.style.top = `${top + container.scrollTop}px`;
 }
 
-/** Selected text as one passage: runs of spaces collapsed, line breaks kept, trimmed. */
-const cleanText = (text) => text.replace(/[ \t ]+/g, " ").replace(/ *\n\s*/g, "\n").trim();
-
 /** The boxes of a range's text (viewport coordinates), merged into one per line. */
 function lineBoxes(range, layer) {
   const boxes = [];
@@ -181,6 +181,7 @@ const clamp01 = (value) => Math.min(Math.max(value, 0), 1);
 export function createHighlights({ container, onError }) {
   let bookId = null;
   let highlights = []; // of the open book: { id, page, rects, text, color }
+  let loaded = false; // whether highlights are the open book's saved ones
   // Bumped on load() and clear(): requests that finish after see it changed and drop.
   let generation = 0;
 
@@ -212,7 +213,11 @@ export function createHighlights({ container, onError }) {
       return response;
     } catch (error) {
       console.error(error);
-      onError("The highlight could not be saved. Please try again.");
+      if (gotNoAnswer(error)) {
+        onError(`The highlight could not be saved: ${failure(error)}`);
+      } else {
+        onError("The highlight could not be saved. Please try again.");
+      }
       return null;
     }
   }
@@ -288,7 +293,7 @@ export function createHighlights({ container, onError }) {
           };
         })
         .filter((rect) => rect.w > 0 && rect.h > 0);
-      const text = cleanText(clipped.toString());
+      const text = cleanSelection(clipped.toString());
       const page = pageOf(pageDiv);
       if (rects.length && text && Number.isInteger(page)) parts.push({ page, rects, text });
     }
@@ -443,7 +448,9 @@ export function createHighlights({ container, onError }) {
   }
 
   // A plain click on a highlight (not the end of a drag-select, not a link) opens its popup.
+  // Not on a phone, where the tap that clears a selection would open it too.
   container.addEventListener("click", (event) => {
+    if (isPhone) return;
     if (event.button !== 0 || popup.contains(event.target)) return;
     if (event.target.closest?.("a, button, input")) return;
     if (!document.getSelection()?.isCollapsed) return;
@@ -475,24 +482,35 @@ export function createHighlights({ container, onError }) {
     undo();
   });
 
-  return {
+  onReturn(() => {
+    if (bookId !== null && !loaded) api.load(bookId);
+  });
+
+  const api = {
     async load(id) {
       const current = ++generation;
       bookId = id;
+      loaded = false;
       highlights = [];
       hide();
       resetUndo();
       try {
         const response = await fetch(`/api/books/${id}/highlights`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const loaded = (await response.json()).map(toLocal);
+        const saved = (await response.json()).map(toLocal);
         if (current !== generation) return;
-        highlights = loaded;
+        highlights = saved;
+        loaded = true;
         renderAll();
       } catch (error) {
         // The book stays readable without its highlights.
         console.error(error);
-        if (current === generation) onError("Highlights could not be loaded.");
+        if (current !== generation) return;
+        if (gotNoAnswer(error)) {
+          onError(`The highlights could not be loaded: ${failure(error)}`);
+        } else {
+          onError("Highlights could not be loaded.");
+        }
       }
     },
     clear() {
@@ -506,4 +524,5 @@ export function createHighlights({ container, onError }) {
     partsOf,
     add,
   };
+  return api;
 }

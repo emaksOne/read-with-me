@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from tests.chat_helpers import add_book
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 
 
@@ -185,7 +186,7 @@ def test_bookmarks_survive_a_restart(client: TestClient, config: Config) -> None
     first = add_bookmark(client, book["id"], 1)
     second = add_bookmark(client, book["id"], 3, name="Renamed")
 
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         assert list_bookmarks(restarted, book["id"]) == [first, second]
 
 

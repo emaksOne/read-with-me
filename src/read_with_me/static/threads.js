@@ -5,13 +5,15 @@
 
 import { errorMessage } from "./api.js";
 import { confirmWith } from "./confirm.js";
+import { clearOnReturn, failure, lost, onReturn } from "./connection.js";
+import { clearSelection, isPhone } from "./phone.js";
 
 const MAIN = "main";
 
 /**
  * Wires the dropdown and the popup to their DOM; conversation is the popup's
  * conversation (see conversation.js). Returns { setChat(chatId | null), openDraft(quote),
- * started(thread) }.
+ * started(thread), ids }.
  */
 export function createThreads(elements) {
   const {
@@ -83,6 +85,8 @@ export function createThreads(elements) {
   }
 
   function showPopup(title) {
+    // On a phone the thread covers the chat, and with it any text selected there.
+    if (isPhone && popup.hidden) clearSelection();
     popupTitle.textContent = title;
     popupTitle.title = title;
     popup.hidden = false;
@@ -136,6 +140,7 @@ export function createThreads(elements) {
       if (!response.ok) throw new Error(await errorMessage(response));
       fresh = await response.json();
     } catch {
+      lost();
       return; // the threads stay as they were; not worth interrupting the reader for
     }
     if (token !== generation) return;
@@ -168,8 +173,7 @@ export function createThreads(elements) {
       // 404: already gone, which is what the reader wanted.
       if (!response.ok && response.status !== 404) throw new Error(await errorMessage(response));
     } catch (error) {
-      const reason = error instanceof TypeError ? "the app is not reachable." : error.message;
-      showError(`Could not delete “${thread.title}”: ${reason}`);
+      showError(`Could not delete “${thread.title}”: ${failure(error)}`);
       return;
     }
     if (shown === thread.id) close();
@@ -197,6 +201,17 @@ export function createThreads(elements) {
     close();
   });
 
+  clearOnReturn(errorBox);
+  onReturn(load); // also finds a thread whose start was cut off
+
   render();
-  return { setChat, openDraft, started };
+  return {
+    setChat,
+    openDraft,
+    started,
+    /** The ids of the chat's threads, as far as they are known. */
+    get ids() {
+      return threads.map((thread) => thread.id);
+    },
+  };
 }

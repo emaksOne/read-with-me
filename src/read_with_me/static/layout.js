@@ -53,7 +53,7 @@ function saveState(state) {
 
 /**
  * elements: { shell, library: { pane, button, handle }, chat: { pane, button, handle } }.
- * Returns { show(name) }.
+ * Returns { show(name), showBook() }.
  */
 export function createLayout(elements) {
   const { shell } = elements;
@@ -144,6 +144,8 @@ export function createLayout(elements) {
   });
 
   return {
+    /** The book is always in view here; on a phone (phone.js) it may be covered. */
+    showBook() {},
     /** Shows the pane if it is hidden. */
     show(name) {
       if (!state[name].visible) toggle(name);

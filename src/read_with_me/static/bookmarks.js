@@ -5,6 +5,7 @@
 // navigates with the viewer's own go-to-page (onGoToPage).
 
 import { errorMessage } from "./api.js";
+import { clearOnReturn, failure, onReturn } from "./connection.js";
 
 const MAX_NAME_LENGTH = 60;
 
@@ -16,6 +17,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
   let bookId = null;
   let page = null; // the viewer's current page; null until a book has laid out
   let items = [];
+  let loaded = false; // whether items are the open book's
   let renamingId = null;
   let menu = null; // { element, anchor }
 
@@ -29,8 +31,8 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
   async function request(url, options) {
     try {
       return await fetch(url, options);
-    } catch {
-      showError("Could not reach the app.");
+    } catch (error) {
+      showError(`Could not load or save the bookmarks: ${failure(error)}`);
       return null;
     }
   }
@@ -46,6 +48,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
       return;
     }
     items = await response.json();
+    loaded = true;
     if (forBook === bookId) render();
   }
 
@@ -138,7 +141,8 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     }
     document.body.append(element);
     const rect = anchor.getBoundingClientRect();
-    element.style.top = `${rect.bottom + 4}px`;
+    // A row near the bottom of a small screen: the menu moves up to stay on it.
+    element.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - element.offsetHeight - 8)}px`;
     element.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - element.offsetWidth - 8))}px`;
     anchor.setAttribute("aria-expanded", "true");
     menu = { element, anchor };
@@ -307,12 +311,18 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
 
   render();
 
+  clearOnReturn(errorBox);
+  onReturn(() => {
+    if (!loaded) load();
+  });
+
   return {
     setBook(newBookId) {
       if (newBookId === bookId) return;
       bookId = newBookId;
       page = null;
       items = [];
+      loaded = false;
       renamingId = null;
       showError(null);
       render();

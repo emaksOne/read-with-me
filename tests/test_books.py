@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from read_with_me.app import create_app
 from read_with_me.config import Config
+from tests.clients import mac_client
 from tests.pdf_fixtures import image_only_pdf, text_pdf
 
 PAGES = [
@@ -142,7 +143,7 @@ def test_last_page_is_saved_and_survives_a_restart(client: TestClient, config: C
 
     assert response.status_code == 200
     assert response.json()["last_page"] == 3
-    with TestClient(create_app(config)) as restarted:
+    with mac_client(create_app(config)) as restarted:
         assert restarted.get(f"/api/books/{book['id']}").json()["last_page"] == 3
 
 
@@ -155,6 +156,21 @@ def test_last_page_outside_the_book_is_rejected(client: TestClient) -> None:
         assert response.status_code == 422, page
 
     assert client.get(f"/api/books/{book['id']}").json()["last_page"] == 2
+
+
+def test_a_device_that_missed_a_page_change_does_not_overwrite_it(client: TestClient) -> None:
+    book = upload(client, text_pdf(PAGES)).json()
+    url = f"/api/books/{book['id']}"
+    client.patch(url, json={"last_page": 3, "expected_last_page": 1})
+
+    stale = client.patch(url, json={"last_page": 2, "expected_last_page": 1})
+
+    assert stale.status_code == 409
+    assert client.get(url).json()["last_page"] == 3
+    # The same page again, as when the answer to the first request was lost.
+    assert client.patch(url, json={"last_page": 3, "expected_last_page": 1}).status_code == 200
+    assert client.patch(url, json={"last_page": 2, "expected_last_page": 3}).status_code == 200
+    assert client.get(url).json()["last_page"] == 2
 
 
 def test_deleted_book_is_gone_from_the_library_and_from_disk(

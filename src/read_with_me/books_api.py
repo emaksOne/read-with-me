@@ -13,8 +13,10 @@ from read_with_me.storage import (
     Book,
     ChatNotInBookError,
     PageOutOfRangeError,
+    ReadElsewhereError,
     Storage,
 )
+from read_with_me.text_mode.service import TextMode
 
 router = APIRouter(prefix="/api/books")
 
@@ -73,9 +75,13 @@ def get_book(request: Request, book_id: int) -> BookOut:
 
 
 class BookPatch(BaseModel):
-    """Omitted fields are left as they are. active_chat_id may be null (no active chat)."""
+    """Omitted fields are left as they are. active_chat_id may be null (no active chat).
+
+    With expected_last_page, the page the device last knew of, last_page is refused with 409
+    if the book was read on elsewhere meanwhile."""
 
     last_page: Annotated[int, Field(ge=1)] | None = None
+    expected_last_page: int | None = None
     active_chat_id: int | None = None
 
     # Validators skip defaults, so this only rejects an explicit null.
@@ -93,10 +99,15 @@ def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
         book = _storage(request).update_book(
             book_id,
             last_page=patch.last_page,
+            expected_last_page=patch.expected_last_page,
             active_chat_id=(
                 patch.active_chat_id if "active_chat_id" in patch.model_fields_set else UNSET
             ),
         )
+    except ReadElsewhereError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The book was read on another device meanwhile."
+        ) from None
     except (PageOutOfRangeError, ChatNotInBookError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     if book is None:
@@ -108,6 +119,8 @@ def update_book(request: Request, book_id: int, patch: BookPatch) -> BookOut:
 def delete_book(request: Request, book_id: int) -> None:
     if not remove_book(_storage(request), _books_dir(request), book_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found.")
+    text_mode: TextMode = request.app.state.text_mode
+    text_mode.forget(book_id)
 
 
 @router.get("/{book_id}/file")

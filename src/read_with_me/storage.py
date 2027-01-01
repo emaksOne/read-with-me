@@ -138,6 +138,10 @@ class ChatNotInBookError(ValueError):
     """A chat id that is not one of the book's chats; the message is fit to show the reader."""
 
 
+class ReadElsewhereError(RuntimeError):
+    """The book's last page is not the one the device knew: another one moved on since."""
+
+
 class ThreadOfThreadError(ValueError):
     """Threads are one level deep; the message is fit to show the reader."""
 
@@ -264,7 +268,7 @@ Role = Literal["user", "assistant"]
 MessageStatus = Literal["complete", "stopped", "error"]
 
 
-# One line's box on a page: x, y, width, height as fractions of the page's size.
+# A box on a page, such as one line's: x, y, width, height as fractions of the page's size.
 Rect = tuple[float, float, float, float]
 
 
@@ -428,12 +432,14 @@ class Storage:
         book_id: int,
         *,
         last_page: int | None = None,
+        expected_last_page: int | None = None,
         active_chat_id: int | None | Unset = UNSET,
     ) -> Book | None:
         """Changes the given fields, all or none. Returns the updated book, or None if
         there is no such book. Pass active_chat_id=None to clear the active chat.
 
-        Raises PageOutOfRangeError if the book has no such page, and
+        Raises PageOutOfRangeError if the book has no such page, ReadElsewhereError if
+        last_page would replace another page than expected_last_page (if given), and
         ChatNotInBookError if the chat is not one of the book's.
         """
         with self._lock, self._conn:
@@ -442,6 +448,10 @@ class Storage:
                 return None
             if last_page is not None:
                 check_page(book, last_page)
+                if expected_last_page is not None and book.last_page not in (
+                    expected_last_page, last_page,
+                ):
+                    raise ReadElsewhereError
                 self._conn.execute(
                     "UPDATE books SET last_page = ? WHERE id = ?", (last_page, book_id)
                 )

@@ -9,9 +9,22 @@
 // when its first message is sent.
 
 import { errorMessage } from "./api.js";
+import {
+  clearOnReturn, dataArrived, failure, gotNoAnswer, lost, noAnswerAfter, onReturn,
+} from "./connection.js";
 import { renderMarkdown } from "./markdown.js";
+import { isPhone } from "./phone.js";
 
 const STATUS_POLL_MS = 1500;
+const STATUS_TIMEOUT_MS = 4_000; // a request cut off by the device sleeping may never settle
+// A reply's stream that goes on this many polls after the reply ended is a dead connection.
+// A single poll may only be ahead of the stream's last event.
+const POLLS_TO_GIVE_UP = 2;
+// A request cut off without notice, as by locking the phone, would be waited for for ever.
+const ANSWER_TIMEOUT_MS = 10_000;
+// A message sent before the phone was locked may still be answered this long after that.
+const LATE_ANSWER_MS = 3_000;
+const NOT_SENT = "The message was not sent. Please try again.";
 const IDLE = { replying: false, chat_id: null };
 const CHIP_TEXT_LENGTH = 80;
 
@@ -36,10 +49,6 @@ function errorNote({ kind, message, reset_at }) {
   const resets = reset_at ? resetTime(reset_at) : null;
   return resets ? `${note} It resets at ${resets}.` : note;
 }
-
-/** An Error's message fit to show; fetch() itself fails with a TypeError when offline. */
-const describe = (error) =>
-  error instanceof TypeError ? "the app is not reachable." : error.message;
 
 /**
  * The reply in progress anywhere in the app, shared by the conversations on this page
@@ -75,10 +84,11 @@ const replyStatus = {
     const epoch = this.epoch;
     let next;
     try {
-      const response = await fetch("/api/status");
+      const response = await fetch("/api/status", { signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) });
       if (!response.ok) return;
       next = await response.json();
     } catch {
+      lost();
       return; // offline: keep the last known status and try again on the next tick
     } finally {
       this.polling = false;
@@ -114,6 +124,7 @@ async function* readEvents(response) {
   for (;;) {
     const { value, done } = await reader.read();
     if (done) return;
+    dataArrived();
     buffer += value;
     let end;
     while ((end = buffer.indexOf("\n\n")) !== -1) {
@@ -128,6 +139,12 @@ async function* readEvents(response) {
       yield { event, data: data ? JSON.parse(data) : {} };
     }
   }
+}
+
+/** Whether any of the element's text is selected. */
+function isSelected(element) {
+  const selection = document.getSelection();
+  return !selection.isCollapsed && selection.containsNode(element, true);
 }
 
 const imageUrl = (artifact) => `/api/artifacts/${artifact.id}/image`;
@@ -160,10 +177,11 @@ function chipText(text) {
  * the page the reader is on; onSent(chatId) runs once the server accepted a message
  * (it may have renamed the chat), also when the message was sent from another tab;
  * onJumpToPage(page) runs when the reader clicks a sent artifact's page number;
- * onThreadStarted(thread) runs when a draft's first message started a thread.
+ * onThreadStarted(thread) runs when a draft's first message started a thread, and
+ * getThreadIds() returns the threads known so far of the chat a draft is for.
  * imageDialog shows a sent screenshot larger; noMessages is optional. Returns
  * { show(chatId | null), startDraft(parentChatId, quote), addArtifact(chatId,
- * { text, page } | { image: Blob, page } | { kind: "chat_text", text }), get chatId }.
+ * { text, page } | { image: Blob, page } | { kind: "chat_text", text }, { signal }), get chatId }.
  */
 export function createConversation(elements) {
   const {
@@ -180,6 +198,7 @@ export function createConversation(elements) {
     onSent,
     onJumpToPage,
     onThreadStarted = () => {},
+    getThreadIds = () => [],
     imageDialog,
   } = elements;
   const dialogImage = imageDialog.querySelector("img");
@@ -194,12 +213,23 @@ export function createConversation(elements) {
   // The shown chat's pending artifacts, and the load of them (with its messages) by show().
   let pending = [];
   let loading = Promise.resolve();
+  let loadRequest = null; // the AbortController of that load
   // Settles once a send in progress is accepted or refused: until then the server may
   // or may not attach a passage added meanwhile, so adding one waits for it.
   let sending = Promise.resolve();
-  // The reply this tab is streaming: { chatId, bubble, accepted }, kept so switching
-  // tabs and back shows it. accepted: the server took the message, so Stop applies to it.
+  // The reply this tab is streaming: { chatId, bubble, accepted, connection, since }, kept
+  // so switching tabs and back shows it. accepted: the server took the message, so Stop
+  // applies to it. connection aborts the stream. since: when the message was sent.
   let streaming = null;
+  // Polls in a row that said the reply being streamed here is over.
+  let pollsPastEnd = 0;
+  // The chat whose messages the list shows; not chatId while they load or if that failed.
+  let loadedId = null;
+  // A message that may or may not have reached the Mac: { chatId, content, count }, count
+  // being how many messages the chat had before. For a draft { draft, content, quote, known },
+  // known being the ids of the threads there were before.
+  let unconfirmed = null;
+  let confirming = null; // the promise of confirmSent() while it runs
   const remote = () => replyStatus.current;
 
   function showError(message) {
@@ -211,7 +241,8 @@ export function createConversation(elements) {
     const stoppable =
       chatId !== null &&
       (streaming ? streaming.accepted && streaming.chatId === chatId : remote().chat_id === chatId);
-    sendButton.disabled = (chatId === null && draft === null) || replyInProgress();
+    sendButton.disabled =
+      (chatId === null && draft === null) || replyInProgress() || confirming !== null;
     sendButton.hidden = stoppable;
     stopButton.hidden = !stoppable;
     if (noMessages) noMessages.hidden = list.children.length > 0;
@@ -350,7 +381,8 @@ export function createConversation(elements) {
     try {
       response = await fetch(`/api/artifacts/${artifact.id}`, { method: "DELETE" });
     } catch (error) {
-      if (chatId === id) showError(`Could not remove the ${describeArtifact(artifact)}: ${describe(error)}`);
+      const reason = failure(error);
+      if (chatId === id) showError(`Could not remove the ${describeArtifact(artifact)}: ${reason}`);
       return;
     }
     // 404: already gone, which is what the reader wanted.
@@ -369,9 +401,10 @@ export function createConversation(elements) {
    * Adds a passage ({ text, page }) or a screenshot ({ image: PNG Blob, page }) from
    * the book, or a passage quoted from the chat ({ kind: "chat_text", text }), to the
    * chat's pending artifacts, then focuses the input. The chat should be the shown one
-   * (or about to be: show() was called).
+   * (or about to be: show() was called). signal can abort it, with an Error fit to show.
+   * Resolves to null, or to why it failed, which the composer shows too.
    */
-  async function addArtifact(id, { text, image, page, kind }) {
+  async function addArtifact(id, { text, image, page, kind }, { signal } = {}) {
     // A show() in flight would otherwise replace the chips with a list fetched too early.
     await loading;
     await sending;
@@ -391,18 +424,26 @@ export function createConversation(elements) {
       };
     }
     try {
-      const response = await fetch(`/api/chats/${id}/artifacts`, request);
+      const response = await fetch(`/api/chats/${id}/artifacts`, { ...request, signal });
       if (!response.ok) throw new Error(await errorMessage(response));
       artifact = await response.json();
     } catch (error) {
       const what = image ? "screenshot" : "passage";
-      if (chatId === id) showError(`Could not add the ${what}: ${describe(error)}`);
-      return;
+      const reason = failure(error);
+      if (chatId === id) showError(`Could not add the ${what}: ${reason}`);
+      if (gotNoAnswer(error) || signal?.aborted) {
+        if (loadedId === id) loadedId = null; // it may have arrived: look once the Mac is back
+        lost();
+      }
+      return reason;
     }
-    if (chatId !== id) return;
+    // A reply that just ended reloads the chat, maybe with a list from before this.
+    await loading;
+    if (chatId !== id) return null;
     if (!pending.some((a) => a.id === artifact.id)) pending.push(artifact);
     renderChips();
     input.focus();
+    return null;
   }
 
   function addNote(item, status, text) {
@@ -442,19 +483,24 @@ export function createConversation(elements) {
     input.focus();
   }
 
-  async function getJson(url) {
-    const response = await fetch(url);
+  async function getJson(url, signal) {
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(await errorMessage(response));
     return response.json();
   }
 
   async function load(id) {
     const token = ++generation;
+    loadRequest?.abort();
+    const request = new AbortController();
+    loadRequest = request;
     const sameChat = id === chatId;
     chatId = id;
-    // Reloading the chat already shown must not move the reader's view.
-    const keptScroll = sameChat ? scroller.scrollTop : null;
-    list.replaceChildren();
+    // Reloading the chat already shown must not move the reader's view, nor take its
+    // messages away if the Mac doesn't answer.
+    const reloading = sameChat && list.children.length > 0;
+    loadedId = null;
+    if (!reloading) list.replaceChildren();
     // Reloading the same chat (e.g. after a reply elsewhere) keeps its chips meanwhile.
     if (!sameChat) {
       pending = [];
@@ -465,19 +511,34 @@ export function createConversation(elements) {
     if (id === null) return;
     let messages;
     let artifacts;
+    const timer = setTimeout(() => request.abort(), ANSWER_TIMEOUT_MS);
     try {
       [messages, artifacts] = await Promise.all([
-        getJson(`/api/chats/${id}/messages`),
-        getJson(`/api/chats/${id}/artifacts?pending=true`),
+        getJson(`/api/chats/${id}/messages`, request.signal),
+        getJson(`/api/chats/${id}/artifacts?pending=true`, request.signal),
       ]);
     } catch (error) {
       if (token !== generation) return;
-      showError(`Could not load the messages: ${describe(error)}`);
+      showError(`Could not load the messages: ${failure(error)}`);
+      lost();
       return;
+    } finally {
+      clearTimeout(timer);
     }
     if (token !== generation) return;
+    loadedId = id;
     pending = artifacts;
     renderChips();
+    if (unconfirmed?.chatId === id) {
+      // It did arrive, so it must not stay in the composer to be sent twice.
+      const { content, count } = unconfirmed;
+      const arrived = messages.slice(count).some((m) => m.role === "user" && m.content === content);
+      if (!arrived) showError(NOT_SENT);
+      else if (input.value.trim() === content) input.value = "";
+      unconfirmed.arrived = arrived;
+      unconfirmed = null;
+    }
+    const keptScroll = reloading ? scroller.scrollTop : null;
     list.replaceChildren(...messages.map(renderMessage));
     if (streaming?.chatId === id) {
       list.append(streaming.bubble);
@@ -493,10 +554,70 @@ export function createConversation(elements) {
     else scroller.scrollTop = keptScroll;
   }
 
+  /** Whether the unconfirmed message belongs to what is shown. */
+  const unconfirmedHere = () =>
+    unconfirmed !== null &&
+    (unconfirmed.draft ? unconfirmed.draft === draft : unconfirmed.chatId === chatId);
+
+  /**
+   * Finds out whether the unconfirmed message arrived, and shows the conversation with it if so.
+   * Resolves to true or false, or to null if that isn't known, or no longer matters here.
+   */
+  function confirmSent() {
+    confirming ??= lookFor(unconfirmed).finally(() => {
+      confirming = null;
+      updateControls();
+    });
+    updateControls();
+    return confirming;
+  }
+
+  async function lookFor(message) {
+    if (!message.draft) {
+      await show(message.chatId); // compares its messages
+      return message.arrived ?? null;
+    }
+    let thread;
+    try {
+      thread = await findThread(message, noAnswerAfter(ANSWER_TIMEOUT_MS));
+    } catch (error) {
+      if (draft === message.draft) showError(`Could not send the message: ${failure(error)}`);
+      lost();
+      return null;
+    }
+    if (draft !== message.draft) return null;
+    if (!thread) {
+      unconfirmed = null;
+      showError(NOT_SENT);
+      return false;
+    }
+    const first = { chatId: thread.id, content: message.content, count: 0 };
+    unconfirmed = first;
+    const shown = show(thread.id);
+    onThreadStarted(thread);
+    await shown;
+    return first.arrived ?? null;
+  }
+
+  /** The thread a draft's first message started, or null if there is none. */
+  async function findThread({ draft: { parentId }, content, quote, known }, signal) {
+    for (const thread of await getJson(`/api/chats/${parentId}/threads`, signal)) {
+      if (known.includes(thread.id)) continue;
+      const [first] = await getJson(`/api/chats/${thread.id}/messages`, signal);
+      const about = first?.artifacts[0]?.text ?? null;
+      if (first?.content === content && about === quote) return thread;
+    }
+    return null;
+  }
+
   async function send() {
+    const nothingToSend = () =>
+      (!input.value.trim() && pending.length === 0) || (chatId === null && draft === null);
+    if (nothingToSend() || streaming !== null) return;
+    // Sent again without looking, a message that did arrive would be there twice.
+    if (unconfirmedHere() && (await confirmSent()) !== false) return;
+    if (nothingToSend() || streaming !== null) return;
     const content = input.value.trim();
-    if ((!content && pending.length === 0) || (chatId === null && draft === null)) return;
-    if (streaming !== null) return;
     let id = chatId;
     const sentDraft = draft;
     // The server attaches all of the chat's pending artifacts: these, as shown now.
@@ -508,6 +629,12 @@ export function createConversation(elements) {
     // The reply is re-rendered whole as text arrives, at most once per frame.
     let pendingFrame = 0;
     const renderReply = () => {
+      // Re-rendering would clear a selection in the reply. On a phone selecting takes a
+      // while, so the text arriving meanwhile waits until it is over.
+      if (isPhone && isSelected(replyBody)) {
+        pendingFrame = requestAnimationFrame(renderReply);
+        return;
+      }
       pendingFrame = 0;
       // Generation never moves the view: the reader's position is put back after the re-render.
       const kept = scroller.scrollTop;
@@ -515,18 +642,30 @@ export function createConversation(elements) {
       if (scroller.scrollTop !== kept) scroller.scrollTop = kept;
     };
     // Claimed before any await, so a second Enter meanwhile cannot send twice.
-    setStreaming({ chatId: id, bubble: assistant, accepted: false });
+    const connection = new AbortController();
+    setStreaming({
+      chatId: id, bubble: assistant, accepted: false, connection, since: performance.now(),
+    });
+    pollsPastEnd = 0;
+    const count = list.children.length;
+    const known = getThreadIds();
+    const quote = sent[0]?.text ?? null; // a draft's
     let settleSending;
     sending = new Promise((resolve) => {
       settleSending = resolve;
     });
     updateControls();
     showError("");
-    const context = await getPageContext();
+    const aborted = new Promise((resolve) => {
+      connection.signal.addEventListener("abort", () => resolve(null));
+    });
+    const context = await Promise.race([getPageContext(), aborted]);
     if (!context) {
       settleSending();
       setStreaming(null);
-      showError("Wait for the book to open, then try again.");
+      showError(
+        connection.signal.aborted ? NOT_SENT : "Wait for the book to open, then try again.",
+      );
       return;
     }
 
@@ -537,11 +676,12 @@ export function createConversation(elements) {
       const url = sentDraft
         ? `/api/chats/${sentDraft.parentId}/threads`
         : `/api/chats/${id}/messages`;
-      const body = sentDraft ? { ...message, quote: sent[0]?.text ?? null } : message;
+      const body = sentDraft ? { ...message, quote } : message;
       response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        signal: connection.signal,
       });
       if (!response.ok) throw new Error(await errorMessage(response));
       events = readEvents(response);
@@ -561,11 +701,19 @@ export function createConversation(elements) {
     } catch (error) {
       settleSending();
       setStreaming(null);
-      if (chatId === id && draft === sentDraft) {
-        showError(`Could not send the message: ${describe(error)}`);
-      }
+      const reason = failure(error);
+      const shown = chatId === id && draft === sentDraft;
       // A 409 means another tab's reply is in progress: learn about it now.
       replyStatus.poll();
+      const givenUp = connection.signal.aborted; // because the Mac is back
+      if (shown && !givenUp) showError(`Could not send the message: ${reason}`);
+      // Accepted or without an answer: it may have arrived.
+      if (!response?.ok && !gotNoAnswer(error)) return;
+      lost();
+      unconfirmed =
+        id === null ? { draft: sentDraft, content, quote, known } : { chatId: id, content, count };
+      if (loadedId === id) loadedId = null; // look again once the Mac is back
+      if (shown && givenUp) confirmSent();
       return;
     }
 
@@ -602,6 +750,7 @@ export function createConversation(elements) {
       }
       if (!finished) addNote(assistant, "error", "The reply was cut off.");
     } catch {
+      finished = false;
       addNote(assistant, "error", "The connection to the app was lost.");
     } finally {
       // Frames don't run in a hidden tab, so the last text is rendered here, not left pending.
@@ -611,8 +760,15 @@ export function createConversation(elements) {
       }
       assistant.classList.remove("streaming");
       setStreaming(null);
-      // The stream ends only once the reply is saved, so the app is free again.
-      if (remote().chat_id === id) replyStatus.set(IDLE);
+      if (finished) {
+        // The stream ends only once the reply is saved, so the app is free again.
+        if (remote().chat_id === id) replyStatus.set(IDLE);
+      } else {
+        // The reply may be going on, or saved by now: show what the server has.
+        lost();
+        replyStatus.poll();
+        if (chatId === id) show(id);
+      }
     }
   }
 
@@ -624,10 +780,11 @@ export function createConversation(elements) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ chat_id: chatId }),
+        signal: noAnswerAfter(ANSWER_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(await errorMessage(response));
     } catch (error) {
-      showError(`Could not stop the reply: ${describe(error)}`);
+      showError(`Could not stop the reply: ${failure(error)}`);
     } finally {
       stopButton.disabled = false;
       // This tab's own stream ends with a "stopped" event; another tab's reply is
@@ -636,7 +793,23 @@ export function createConversation(elements) {
     }
   }
 
+  /** Gives up the connection a request waits on: it fails like any other lost one. */
+  function giveUp() {
+    streaming.connection.abort();
+  }
+
+  /**
+   * A device that slept during a reply may come back to a stream that never says it is
+   * dead. The server finished the reply meanwhile, and says it is no longer replying.
+   */
+  function dropDeadStream(next) {
+    const over = streaming?.accepted && next.chat_id !== streaming.chatId;
+    pollsPastEnd = over ? pollsPastEnd + 1 : 0;
+    if (pollsPastEnd >= POLLS_TO_GIVE_UP) giveUp();
+  }
+
   function onStatus(before, next, polled) {
+    if (polled) dropDeadStream(next);
     if (polled && next.chat_id !== before.chat_id && streaming === null) {
       // A reply started from another tab: its message may have renamed its chat.
       if (next.chat_id !== null) onSent(next.chat_id);
@@ -657,6 +830,8 @@ export function createConversation(elements) {
   stopButton.addEventListener("click", stop);
 
   input.addEventListener("keydown", (event) => {
+    // A phone's keyboard has no Shift+Enter: there Enter is a newline and Send sends.
+    if (isPhone) return;
     // Shift+Enter inserts a newline; Enter while an IME is composing confirms the text.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -671,6 +846,19 @@ export function createConversation(elements) {
       return chatId;
     },
   };
+  clearOnReturn(errorBox);
+  onReturn(({ wasAway, lostBefore }) => {
+    const sent = streaming;
+    if (sent && !sent.accepted && sent.since < lostBefore) {
+      if (wasAway) giveUp();
+      else {
+        setTimeout(() => {
+          if (streaming === sent && !sent.accepted) giveUp();
+        }, LATE_ANSWER_MS);
+      }
+    } else if (unconfirmedHere()) confirmSent();
+    else if (chatId !== null && loadedId !== chatId) show(chatId);
+  });
   replyStatus.listeners.add(onStatus);
   replyStatus.start();
   updateControls();

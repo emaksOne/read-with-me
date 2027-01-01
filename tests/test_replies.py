@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.provider import Done, ProviderError, ProviderEvent, TextDelta
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider, Pause
 from tests.chat_helpers import add_book, ask, history, new_chat, parse_sse
 
@@ -148,12 +149,12 @@ def test_a_reply_goes_on_and_is_saved_when_the_browser_disconnects(
 def test_a_reply_in_progress_at_shutdown_is_kept_as_stopped(config: Config) -> None:
     provider = FakeProvider()
     provider.will_reply(TextDelta("Halfway"), Pause(5), Done())
-    with TestClient(create_app(config, provider=provider)) as client:
+    with mac_client(create_app(config, provider=provider)) as client:
         chat = new_chat(client, add_book(client)["id"])
         with replying(client, chat["id"]) as response:
             next(sse_events(response))
 
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         assert history(restarted, chat["id"])[-1] == ("assistant", "Halfway", "stopped")
         assert status(restarted)["replying"] is False
 
