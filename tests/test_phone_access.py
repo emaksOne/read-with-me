@@ -2,12 +2,14 @@
 
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from starlette.routing import Mount, Route
 from starlette.websockets import WebSocketDisconnect
 
@@ -15,7 +17,7 @@ from read_with_me.access_gate import is_from_phone
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.keep_awake import KeepAwake
-from read_with_me.pairing import Pairing
+from read_with_me.pairing import Pairing, PairingCode
 from tests.clients import APP_NAME, MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
 from tests.fake_provider import FakeProvider
 from tests.fake_sleep import RecordingSleepBlocker
@@ -24,9 +26,11 @@ from tests.pdf_fixtures import text_pdf
 PAIRING_PAGE = "Scan the QR code on your Mac"
 
 
-def phone_app(config: Config) -> FastAPI:
+def phone_app(config: Config, code: PairingCode | None = None) -> FastAPI:
     """The app in phone mode, without keeping this Mac awake for real."""
-    return create_app(config, FakeProvider(), KeepAwake(RecordingSleepBlocker()))
+    return create_app(
+        config, FakeProvider(), KeepAwake(RecordingSleepBlocker()), pairing_code=code
+    )
 
 
 @pytest.fixture
@@ -40,8 +44,13 @@ def secret(phone_config: Config) -> str:
 
 
 @pytest.fixture
-def app(phone_config: Config, secret: str) -> Iterator[FastAPI]:
-    app = phone_app(phone_config)
+def code(phone_config: Config, secret: str) -> PairingCode:
+    return PairingCode(Pairing(phone_config.data_dir))
+
+
+@pytest.fixture
+def app(phone_config: Config, code: PairingCode) -> Iterator[FastAPI]:
+    app = phone_app(phone_config, code)
     with mac_client(app):  # runs the app's start-up and shutdown
         yield app
 
@@ -186,6 +195,197 @@ def test_a_missing_secret_lets_nobody_in(phone_config: Config, app: FastAPI, sec
 
     assert phone.get("/api/books").status_code == 403
     assert other_device(app).get("/pair", params={"key": ""}).status_code == 403
+
+
+# --- Pairing with a typed code
+
+
+def type_code(device: TestClient, code: str) -> Response:
+    """Sends the form of the pairing page, without following the redirect."""
+    return device.post("/pair", data={"code": code}, follow_redirects=False)
+
+
+def wrong_codes(code: PairingCode, count: int) -> list[str]:
+    right = int(code.text.replace(" ", ""))
+    return [f"{(right + step) % 1_000_000:06}" for step in range(1, count + 1)]
+
+
+def is_paired(device: TestClient) -> bool:
+    return device.get("/api/books").status_code == 200
+
+
+def test_typing_the_code_pairs_a_device_and_lasts_across_a_restart(
+    phone_config: Config, app: FastAPI, code: PairingCode
+) -> None:
+    icon = other_device(app)
+    assert 'name="code"' in icon.get("/").text
+
+    response = type_code(icon, code.text)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+    assert response.headers["cache-control"] == "no-store"
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert code.text.replace(" ", "") not in cookie
+    assert 'id="library"' in icon.get("/").text
+
+    restarted = phone_app(phone_config, PairingCode(Pairing(phone_config.data_dir)))
+    with mac_client(restarted):
+        same_icon = other_device(restarted)
+        same_icon.cookies = icon.cookies
+        assert is_paired(same_icon)
+
+
+def test_the_code_works_with_or_without_the_space_and_on_several_devices(
+    app: FastAPI, code: PairingCode
+) -> None:
+    for typed in [code.text, code.text.replace(" ", ""), f" {code.text} "]:
+        device = other_device(app)
+        assert type_code(device, typed).status_code == 303
+        assert is_paired(device)
+
+
+def test_wrong_codes_are_refused_and_guessing_ends_for_every_device_together(
+    app: FastAPI, code: PairingCode, secret: str
+) -> None:
+    paired = other_device(app)
+    pair(paired, secret)
+    for wrong in wrong_codes(code, 4):
+        response = type_code(other_device(app), wrong)
+        assert response.status_code == 403
+        assert "set-cookie" not in response.headers
+        assert "That isn't the code" in response.text
+        assert wrong not in response.text
+    # A right code doesn't give a guesser new attempts.
+    assert type_code(other_device(app), code.text).status_code == 303
+
+    last = type_code(other_device(app), wrong_codes(code, 5)[-1])
+
+    for page in [last, type_code(other_device(app), code.text), other_device(app).get("/")]:
+        assert page.status_code == 403
+        assert "Too many wrong codes" in page.text
+        assert 'name="code"' not in page.text
+    assert is_paired(paired)
+    pair(other_device(app), secret)  # the QR link still works
+
+
+def test_guesses_sent_at_once_share_the_same_few_attempts(app: FastAPI, code: PairingCode) -> None:
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        pages = list(
+            pool.map(lambda wrong: type_code(other_device(app), wrong).text, wrong_codes(code, 40))
+        )
+
+    assert sum("That isn't the code" in page for page in pages) <= 4
+    assert type_code(other_device(app), code.text).status_code == 403
+
+
+def test_an_old_code_is_refused_after_a_restart(phone_config: Config, code: PairingCode) -> None:
+    newer = PairingCode(Pairing(phone_config.data_dir))
+    while newer.text == code.text:
+        newer = PairingCode(Pairing(phone_config.data_dir))
+    restarted = phone_app(phone_config, newer)
+    with mac_client(restarted):
+        device = other_device(restarted)
+        assert type_code(device, code.text).status_code == 403
+        assert not is_paired(device)
+
+
+@pytest.mark.parametrize("files_left", ["new secret", "no secret"])
+def test_a_reset_ends_the_code_at_once(
+    phone_config: Config, app: FastAPI, code: PairingCode, files_left: str
+) -> None:
+    if files_left == "new secret":
+        Pairing(phone_config.data_dir).reset()
+    else:
+        (phone_config.data_dir / "phone_secret").unlink()
+    device = other_device(app)
+
+    response = type_code(device, code.text)
+
+    assert response.status_code == 403
+    assert "set-cookie" not in response.headers
+    assert "pairing was reset" in response.text
+    assert 'name="code"' not in response.text
+    assert not is_paired(device)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        b"code=",
+        b"code=12345",
+        b"code=1234567",
+        b"code=abcdef",
+        "code=\u0661\u0662\u0663\u0664\u0665\u0666".encode(),
+        b"code=%FF%00",
+        b"\xff\xfe\x00",
+        b"code=000000&code=000001",
+        b'{"code": "000000"}',
+        b"&" * 900,
+        b"code=" + b"1" * 5_000_000,
+    ],
+)
+def test_a_malformed_form_is_refused_and_uses_no_attempt(
+    app: FastAPI, code: PairingCode, body: bytes
+) -> None:
+    for _ in range(6):
+        response = other_device(app).post("/pair", content=body, follow_redirects=False)
+        assert response.status_code == 403
+        assert "set-cookie" not in response.headers
+    assert type_code(other_device(app), code.text).status_code == 303
+
+
+def test_a_right_code_in_an_oversized_form_is_refused(app: FastAPI, code: PairingCode) -> None:
+    body = f"code={code.text.replace(' ', '')}&x=".encode() + b"1" * 5_000
+    response = other_device(app).post("/pair", content=body, follow_redirects=False)
+    assert response.status_code == 403
+
+
+def test_the_code_is_not_accepted_in_the_address(app: FastAPI, code: PairingCode) -> None:
+    digits = code.text.replace(" ", "")
+    for name in ("code", "key"):
+        response = other_device(app).get("/pair", params={name: digits}, follow_redirects=False)
+        assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "https://evil.example"},
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"},
+        {"Host": "evil.example"},
+    ],
+)
+def test_another_website_can_neither_pair_nor_use_up_the_attempts(
+    app: FastAPI, code: PairingCode, headers: dict[str, str]
+) -> None:
+    for typed in [code.text, *wrong_codes(code, 6)]:
+        response = other_device(app).post(
+            "/pair", data={"code": typed}, headers=headers, follow_redirects=False
+        )
+        assert response.status_code == 403
+        assert "set-cookie" not in response.headers
+    assert type_code(other_device(app), code.text).status_code == 303
+
+
+def test_the_pairing_page_cannot_be_framed(app: FastAPI) -> None:
+    assert other_device(app).get("/").headers["x-frame-options"] == "DENY"
+
+
+def test_an_icon_saved_from_the_pairing_address_opens_the_app_once_paired(
+    app: FastAPI, code: PairingCode
+) -> None:
+    """After a wrong code the page's address is /pair, and an icon may keep that one."""
+    icon = other_device(app)
+    type_code(icon, code.text)
+
+    response = icon.get("/pair", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
 
 
 # --- The Mac's own browser

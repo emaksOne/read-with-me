@@ -19,7 +19,7 @@ const DISMISSED_KEY = "read-with-me.dismissed-sleep-notice";
 
 const APP_UNREACHABLE = "the app is not reachable.";
 const MAC_UNREACHABLE = "your Mac is asleep or phone mode is off.";
-const UNPAIRED = "This phone is no longer paired. Scan the QR code on your Mac.";
+const UNPAIRED = "This phone is no longer paired. Close this page and open it again to pair it.";
 
 let started = false;
 let isPhone = null; // null until the server has said
