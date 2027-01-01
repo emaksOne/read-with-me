@@ -4,6 +4,7 @@
 
 import { errorMessage } from "./api.js";
 import { confirmWith } from "./confirm.js";
+import { isPhone } from "./phone.js";
 
 /** fetch() that resolves to parsed JSON (null for 204) or throws an Error fit to show. */
 async function request(url, options = {}) {
@@ -36,7 +37,7 @@ export function createChats(elements) {
   } = elements;
 
   const NO_BOOK = emptyNote.textContent;
-  const NO_CHATS = "No chats yet. Click + to start one.";
+  const NO_CHATS = `No chats yet. ${isPhone ? "Tap" : "Click"} + to start one.`;
   const LOADING = "Loading chats…";
 
   let bookId = null;
@@ -104,10 +105,13 @@ export function createChats(elements) {
     label.setAttribute("role", "tab");
     label.setAttribute("aria-controls", panel.id);
     label.textContent = chat.title;
-    label.title = `${chat.title} (double-click to rename)`;
+    label.title = isPhone ? chat.title : `${chat.title} (double-click to rename)`;
     label.addEventListener("click", () => select(chat.id));
-    label.addEventListener("dblclick", () => startRename(chat, tab));
-    label.addEventListener("keydown", (event) => onTabKey(event, chat, tab));
+    // Renaming is left to the Mac; phone.css hides the delete button there too.
+    if (!isPhone) {
+      label.addEventListener("dblclick", () => startRename(chat, tab));
+      label.addEventListener("keydown", (event) => onTabKey(event, chat, tab));
+    }
 
     const remove = document.createElement("button");
     remove.type = "button";

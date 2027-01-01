@@ -36,6 +36,9 @@
 /* `hidden` must win over any display rule (e.g. .pane-header's flex). */
 [hidden] { display: none !important; }
 
+/* phone.css hides .desktop-only the other way round. */
+html:not(.phone) .phone-only { display: none; }
+
 html, body {
   height: 100%;
   margin: 0;

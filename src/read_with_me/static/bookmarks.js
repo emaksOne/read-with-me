@@ -138,7 +138,8 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     }
     document.body.append(element);
     const rect = anchor.getBoundingClientRect();
-    element.style.top = `${rect.bottom + 4}px`;
+    // A row near the bottom of a small screen: the menu moves up to stay on it.
+    element.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - element.offsetHeight - 8)}px`;
     element.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - element.offsetWidth - 8))}px`;
     anchor.setAttribute("aria-expanded", "true");
     menu = { element, anchor };
