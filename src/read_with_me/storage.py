@@ -264,7 +264,7 @@ Role = Literal["user", "assistant"]
 MessageStatus = Literal["complete", "stopped", "error"]
 
 
-# One line's box on a page: x, y, width, height as fractions of the page's size.
+# A box on a page, such as one line's: x, y, width, height as fractions of the page's size.
 Rect = tuple[float, float, float, float]
 
 

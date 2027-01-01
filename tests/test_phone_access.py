@@ -5,13 +5,11 @@ from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.routing import APIRoute
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.routing import Mount, Route
 from starlette.websockets import WebSocketDisconnect
 
-from read_with_me.access_gate import is_from_phone
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.keep_awake import KeepAwake
@@ -208,17 +206,17 @@ def test_without_phone_mode_only_the_mac_is_served(config: Config) -> None:
         assert device.get("/api/books").status_code == 403
 
 
-def test_routes_can_tell_the_phone_from_the_mac(app: FastAPI, secret: str) -> None:
-    def who(request: Request) -> bool:
-        return is_from_phone(request)
+def test_the_app_can_tell_the_phone_from_the_mac(app: FastAPI, secret: str) -> None:
+    def is_phone(client: TestClient) -> bool:
+        answer: bool = client.post("/api/phone/heartbeat").json()["phone"]
+        return answer
 
-    app.router.routes.insert(0, APIRoute("/api/who", who))
     phone = other_device(app)
     pair(phone, secret)
 
-    assert phone.get("/api/who").json() is True
-    assert mac_client(app).get("/api/who").json() is False
-    assert mac_client(app, MAC_IP).get("/api/who").json() is False
+    assert is_phone(phone)
+    assert not is_phone(mac_client(app))
+    assert not is_phone(mac_client(app, MAC_IP))
 
 
 # --- Other websites

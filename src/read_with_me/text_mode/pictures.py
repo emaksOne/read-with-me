@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from PIL import Image
 
+from read_with_me.screenshots import MAX_SCREENSHOT_BYTES
 from read_with_me.text_mode.geometry import Box
 from read_with_me.text_mode.page_model import PictureKind
 
@@ -21,12 +22,11 @@ _MAX_SCREEN_PIXELS = 6_000_000
 # Safari refuses to decode much larger pictures.
 _MAX_ZOOM_SCALE = 8.0
 _MAX_ZOOM_PIXELS = 12_000_000
-# Claude scales anything larger down. The size limit is that of screenshots.
+# Claude scales anything larger down.
 _MAX_PNG_EDGE = 2000
 _MAX_PNG_SCALE = 4.0
 # A strip a few pixels thin shows nothing, so it gets a little of the page around it.
 _MIN_PNG_EDGE = 32
-_MAX_PNG_BYTES = 5 * 1024 * 1024
 # WebP can't hold more pixels on a side.
 _MAX_EDGE = 16_000
 
@@ -53,7 +53,7 @@ def chat_picture(page: Any, box: Box) -> bytes:
     while True:
         data = io.BytesIO()
         _render(page, box, scale).save(data, "PNG")
-        if data.tell() <= _MAX_PNG_BYTES:
+        if data.tell() <= MAX_SCREENSHOT_BYTES:
             return data.getvalue()
         scale *= 0.7
 
