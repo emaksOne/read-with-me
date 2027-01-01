@@ -10,7 +10,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from read_with_me.pairing import Pairing
-from read_with_me.phone_network import PAIRING_KEY, PAIRING_PATH, PhoneNetwork
+from read_with_me.phone_network import APP_NAME, PAIRING_KEY, PAIRING_PATH, PhoneNetwork
 
 Device = Literal["mac", "phone"]
 
@@ -84,7 +84,9 @@ class AccessGate:
         if self._phone is None:
             return False
         # The address the connection really reached, so a new IP address needs no restart.
-        return host == self._phone.local_name or (_is_ip(host) and host == _server_host(scope))
+        if _is_ip(host):
+            return host == _server_host(scope)
+        return host in (APP_NAME, self._phone.local_name)
 
     def _pair(self, scope: Scope) -> Response:
         key = HTTPConnection(scope).query_params.get(PAIRING_KEY, "")

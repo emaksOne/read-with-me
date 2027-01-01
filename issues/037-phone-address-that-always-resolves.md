@@ -27,13 +27,22 @@ status: open
 
 ## Acceptance criteria
 
-- [ ] `read-with-me.local` resolves through multicast while phone mode runs, and no longer after it ends, including `kill -9`
-- [ ] The name follows a new IP address without a restart
-- [ ] A name that can't be announced leads to a QR code with a working link
-- [ ] The normal start announces nothing
-- [ ] A second start on the same port is refused with a clear message, in every combination of modes
+- [x] `read-with-me.local` resolves through multicast while phone mode runs, and no longer after it ends, including `kill -9`
+- [x] The name follows a new IP address without a restart
+- [x] A name that can't be announced leads to a QR code with a working link
+- [x] The normal start announces nothing
+- [x] A second start on the same port is refused with a clear message, in every combination of modes
 - [ ] Scanning the QR code on the iPhone opens the app
 
 ## Blocked by
 
 None
+
+## To check on the iPhone
+
+The Mac and the iPhone must be on the same Wi-Fi, with any VPN off.
+
+1. Stop the running app with Ctrl+C in its terminal, then run `uv run read-with-me --phone`. The link under the QR code should start with `http://read-with-me.local:8000/`.
+2. Scan the code with the Camera app and open the link. The app should open at `read-with-me.local:8000`, with no `/pair` or `key` in the address. A phone paired earlier needs this one scan, because each address pairs separately.
+3. Press Ctrl+C on the Mac and reload on the phone: the page should no longer load. Start phone mode again and reload: the app should open without scanning.
+4. If step 2 fails, open the printed link with the IP address. If that one works, run `dns-sd -G v4 read-with-me.local` on the Mac and note here whether it prints the Mac's address.

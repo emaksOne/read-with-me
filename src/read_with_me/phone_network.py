@@ -8,20 +8,28 @@ from urllib.parse import urlencode
 
 import segno
 
+from read_with_me.name_announcement import announce
+
+# The app's own name rather than the Mac's: macOS doesn't always announce that one.
+APP_NAME = "read-with-me.local"
 PAIRING_PATH = "/pair"
 PAIRING_KEY = "key"
 
 
 @dataclass(frozen=True)
 class PhoneNetwork:
-    # The Mac's Bonjour name, lower case: it stays the same when the IP address changes.
+    # The Mac's own Bonjour name, lower case. Still accepted, but no longer given out.
     local_name: str
     # None when the Mac isn't connected to a network.
     ip_address: str | None
+    # Why APP_NAME doesn't lead to this Mac, or None when it does.
+    name_problem: str | None = None
 
 
-def find_phone_network() -> PhoneNetwork:
-    return PhoneNetwork(local_name=_local_name(), ip_address=_ip_address())
+def join_phone_network() -> PhoneNetwork:
+    """Announces the app's name, from now until this process ends."""
+    name_problem = announce(APP_NAME, _ip_address)
+    return PhoneNetwork(_local_name(), _ip_address(), name_problem)
 
 
 def pairing_instructions(network: PhoneNetwork, port: int, secret: str) -> str:
@@ -30,16 +38,34 @@ def pairing_instructions(network: PhoneNetwork, port: int, secret: str) -> str:
     def link(host: str) -> str:
         return f"http://{host}:{port}{PAIRING_PATH}?{urlencode({PAIRING_KEY: secret})}"
 
-    main_link = link(network.local_name)
-    lines = [
-        "Phone mode: paired phones on this Wi-Fi can use the app.",
+    # Without an address no link works yet, but the name will once the Mac has a network.
+    if network.ip_address and network.name_problem:
+        main_link = link(network.ip_address)
+    else:
+        main_link = link(APP_NAME)
+    lines = ["Phone mode: paired phones on this Wi-Fi can use the app."]
+    if network.ip_address is None:
+        lines += [
+            "",
+            "The Mac isn't connected to a network. Connect it to your Wi-Fi before you scan.",
+            "",
+        ]
+    elif network.name_problem:
+        lines += [
+            "",
+            f"{APP_NAME} can't be used: {network.name_problem}.",
+            "This code has the Mac's IP address instead. If the address changes, restart phone",
+            "mode and scan again.",
+            "",
+        ]
+    lines += [
         "Scan this code with your iPhone's camera. You only need to do it once.",
         "",
         _qr_code(main_link),
         "",
         f"  {main_link}",
     ]
-    if network.ip_address:
+    if network.ip_address and not network.name_problem:
         lines += [
             "",
             "If the phone can't open that address, open this link instead. It pairs separately:",

@@ -18,12 +18,12 @@ from fastapi import FastAPI
 from uvicorn.config import LOGGING_CONFIG
 
 from read_with_me.app import create_app, end_open_requests
-from read_with_me.config import Config, StartupError
+from read_with_me.config import ENV_PREFIX, Config, StartupError
 from read_with_me.pairing import Pairing
 from read_with_me.phone_network import (
     PAIRING_PATH,
     PhoneNetwork,
-    find_phone_network,
+    join_phone_network,
     pairing_instructions,
 )
 
@@ -74,11 +74,24 @@ def serve_and_open_browser(app: FastAPI, config: Config) -> None:
     server.run()
 
 
+def _is_listening(host: str, port: int) -> bool:
+    """Whether a program answers there. Binding the port wouldn't tell: macOS lets phone mode
+    listen on every address while another copy listens on 127.0.0.1, and the reverse."""
+    try:
+        socket.create_connection((host, port), timeout=2).close()
+    except TimeoutError:
+        return True  # A free port refuses at once. This one is taken by a busy program.
+    except OSError:
+        return False
+    return True
+
+
 def run(
     environ: Mapping[str, str],
     arguments: Sequence[str] = (),
     serve: Serve = serve_and_open_browser,
-    find_network: Callable[[], PhoneNetwork] = find_phone_network,
+    join_network: Callable[[], PhoneNetwork] = join_phone_network,
+    is_listening: Callable[[str, int], bool] = _is_listening,
 ) -> int:
     options = _parse(arguments)
     try:
@@ -89,8 +102,10 @@ def run(
             print("Every paired device is disconnected. To pair again, start with --phone.")
             if not options.phone:
                 return 0
+        if is_listening(config.host, config.port):
+            raise StartupError(_already_running(config.port))
         if options.phone:
-            config = replace(config, phone=find_network())
+            config = replace(config, phone=join_network())
         app = create_app(config)
     except StartupError as error:
         print(f"Read With Me did not start.\n\n{error}", file=sys.stderr)
@@ -100,6 +115,16 @@ def run(
         print(pairing_instructions(config.phone, config.port, pairing.secret()), flush=True)
     serve(app, config)
     return 0
+
+
+def _already_running(port: int) -> str:
+    return (
+        f"Port {port} is in use, most likely by Read With Me in another terminal.\n"
+        "\n"
+        "To restart it or switch phone mode on or off, press Ctrl+C in that terminal, then "
+        "start again.\n"
+        f"If another program uses the port, set {ENV_PREFIX}PORT to a different number."
+    )
 
 
 def main() -> None:
