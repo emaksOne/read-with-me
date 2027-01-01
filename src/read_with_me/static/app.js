@@ -71,7 +71,7 @@ const viewer = createBookView({
     zoomOut: document.getElementById("zoom-out"),
     fitWidth: document.getElementById("fit-width"),
     zoomLevel: document.getElementById("zoom-level"),
-    getAddTargets: () => addTargets(), // runs on a selection, after chats exists
+    getAddTargets: () => Object.values(addTargets()).flat(), // runs on a selection, after chats exists
     onAddSelection: (passage, activateChat) => askAbout(passage, activateChat),
   },
   text: {
@@ -155,7 +155,8 @@ const messagePassages = createMessageSource(messageLists);
 if (isPhone) {
   createSelectionBar({
     sources: [viewer.passages, messagePassages],
-    onAsk: (passage) => askAbout(passage),
+    getAddTargets: addTargets,
+    onAddSelection: askAbout,
     onAddToChat: addToConversation,
     onQuickQuestion: askQuickQuestion,
     getBookId: () => openBookId,
@@ -188,6 +189,7 @@ const chats = createChats({
   onActiveChange: (chatId) => {
     conversation.show(chatId);
     threads.setChat(chatId);
+    if (isPhone) layout.revealActiveTab();
   },
 });
 let openBookId = null;
@@ -212,24 +214,25 @@ function rememberedBookId() {
 }
 
 /**
- * The chats a passage from the book can go to, the default first, as menu options. Each
- * value is a function that makes its chat active and resolves to its id, or null if
+ * The chats a passage from the book can go to, as menu options: { main, others }, main being
+ * the current and a new chat, the default first, and others the book's other chats by name.
+ * Each value is a function that makes its chat active and resolves to its id, or null if
  * that failed.
  */
 function addTargets() {
   const currentChat = { label: "current chat", value: () => chats.ensureChat() };
   const open = chats.snapshot();
-  if (open === null) return [currentChat]; // still loading, or the load failed
+  if (open === null) return { main: [currentChat], others: [] }; // still loading, or the load failed
   if (open.chats.length === 0) {
     // ensureChat() makes the first chat, only once however quickly passages are added.
-    return [{ label: "new chat", value: () => chats.ensureChat() }];
+    return { main: [{ label: "new chat", value: () => chats.ensureChat() }], others: [] };
   }
-  const others = open.chats.filter((chat) => chat.id !== open.activeId);
-  return [
-    currentChat,
-    { label: "new chat", value: () => chats.addChat() },
-    ...others.map(({ id, title }) => ({ label: title, title, value: () => chats.activate(id) })),
-  ];
+  return {
+    main: [currentChat, { label: "new chat", value: () => chats.addChat() }],
+    others: open.chats
+      .filter((chat) => chat.id !== open.activeId)
+      .map(({ id, title }) => ({ label: title, title, value: () => chats.activate(id) })),
+  };
 }
 
 /**
