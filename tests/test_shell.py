@@ -52,3 +52,11 @@ def test_dark_page_paper_is_soft_and_the_same_before_and_after_a_page_renders(
     assert paper == painted.group(1)
     pane = variables["--bg-pane"]
     assert all(a >= b for a, b in zip(bytes.fromhex(paper[1:]), bytes.fromhex(pane[1:])))
+
+
+def test_theme_is_set_before_the_first_paint(client: TestClient) -> None:
+    key = re.search(r'STORAGE_KEY = "([^"]+)"', client.get("/theme.js").text)
+    assert key
+    head = client.get("/").text.split('<link rel="stylesheet"')[0]
+    assert f'localStorage.getItem("{key.group(1)}")' in head
+    assert "document.documentElement.dataset.theme = theme" in head

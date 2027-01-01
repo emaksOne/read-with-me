@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- Opened from the iPhone's Home Screen: no browser bars, and the status bar above the page
-       in its color (kept by theme.js). Without a manifest or an icon file, which iOS may ask
+       in the color of .status-bar-color (phone.css). Without a manifest or an icon file, which iOS may ask
        for without the pairing cookie. -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,6 +15,15 @@
     // Phone or not (see phone.js): before the first paint, so the layout doesn't jump.
     if (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) <= 500) {
       document.documentElement.classList.add("phone");
+    }
+    // The theme too (see theme.js): iOS can keep the first color it sees for the status bar.
+    {
+      let theme = null;
+      try { theme = localStorage.getItem("read-with-me.theme"); } catch { /* follow the system */ }
+      if (theme !== "light" && theme !== "dark") {
+        theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.dataset.theme = theme;
     }
   </script>
     <title>Read With Me</title>
@@ -27,6 +36,7 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <div class="status-bar-color phone-only" aria-hidden="true"></div>
   <div class="shell">
     <aside id="library" class="pane library" aria-label="Library">
       <header class="pane-header">

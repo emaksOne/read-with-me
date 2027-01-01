@@ -1,5 +1,6 @@
 // Light/dark theme. Follows the system until the reader picks one; the pick is remembered.
 
+// index.html reads it too, before the first paint.
 const STORAGE_KEY = "read-with-me.theme";
 const query = window.matchMedia("(prefers-color-scheme: dark)");
 
@@ -26,7 +27,7 @@ function apply() {
   for (const link of document.querySelectorAll("link[data-hljs-theme]")) {
     link.disabled = link.dataset.hljsTheme !== theme;
   }
-  // The iPhone's status bar, next to the book's header.
+  // Safari's bars on the iPhone. From the Home Screen it is .status-bar-color in phone.css.
   document.querySelector('meta[name="theme-color"]').content =
     getComputedStyle(root).getPropertyValue("--bg").trim();
   return theme;

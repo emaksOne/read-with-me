@@ -31,6 +31,21 @@
     touch-action: pan-x pan-y;
   }
 
+  /* Opened from the Home Screen, iOS ignores theme-color: the status bar gets the background
+     color of the fixed element at the top of the page. It has to be over 10px high and at
+     least 90% wide; the body, as large as the screen, can't replace an earlier color. This one
+     declares the color without painting it. Below the connection bar, which has its own. */
+  .status-bar-color {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 39;
+    height: 11px;
+    background-color: var(--bg);
+    -webkit-background-clip: text;
+    background-clip: text;
+    pointer-events: none;
+  }
+
   /* Anything smaller and Safari zooms in when it gets the focus. */
   input, textarea, select { font-size: 16px; }
 
