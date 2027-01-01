@@ -1,23 +1,49 @@
 """Entry point: `uv run read-with-me` starts the server and opens the browser."""
 
+import argparse
+import copy
+import logging
 import os
 import sys
 import threading
 import time
 import webbrowser
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI
+from uvicorn.config import LOGGING_CONFIG
 
 from read_with_me.app import create_app
 from read_with_me.config import Config, StartupError
+from read_with_me.pairing import Pairing
+from read_with_me.phone_network import (
+    PAIRING_PATH,
+    PhoneNetwork,
+    find_phone_network,
+    pairing_instructions,
+)
 
 Serve = Callable[[FastAPI, Config], None]
 
 
+def make_server(app: FastAPI, config: Config) -> uvicorn.Server:
+    return uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host=config.bind_address,
+            port=config.port,
+            # The gate trusts the connection's address, so no header may replace it.
+            proxy_headers=False,
+            log_config=_log_config(),
+        )
+    )
+
+
 def serve_and_open_browser(app: FastAPI, config: Config) -> None:
-    server = uvicorn.Server(uvicorn.Config(app, host=config.host, port=config.port))
+    server = make_server(app, config)
     url = f"http://{config.host}:{config.port}/"
 
     def open_when_ready() -> None:
@@ -31,19 +57,74 @@ def serve_and_open_browser(app: FastAPI, config: Config) -> None:
     server.run()
 
 
-def run(environ: Mapping[str, str], serve: Serve = serve_and_open_browser) -> int:
+def run(
+    environ: Mapping[str, str],
+    arguments: Sequence[str] = (),
+    serve: Serve = serve_and_open_browser,
+    find_network: Callable[[], PhoneNetwork] = find_phone_network,
+) -> int:
+    options = _parse(arguments)
     try:
         config = Config.from_env(environ)
+        pairing = Pairing(config.data_dir)
+        if options.reset_phone:
+            pairing.reset()
+            print("Every paired device is disconnected. To pair again, start with --phone.")
+            if not options.phone:
+                return 0
+        if options.phone:
+            config = replace(config, phone=find_network())
         app = create_app(config)
     except StartupError as error:
         print(f"Read With Me did not start.\n\n{error}", file=sys.stderr)
         return 1
+    if config.phone:
+        # Flushed, so it comes before the server's own output.
+        print(pairing_instructions(config.phone, config.port, pairing.secret()), flush=True)
     serve(app, config)
     return 0
 
 
 def main() -> None:
-    sys.exit(run(os.environ))
+    sys.exit(run(os.environ, sys.argv[1:]))
+
+
+def _parse(arguments: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="read-with-me", description="Local PDF reader with an AI chat about the book."
+    )
+    parser.add_argument(
+        "--phone",
+        action="store_true",
+        help="phone mode: also let a paired phone on your Wi-Fi use the app",
+    )
+    parser.add_argument(
+        "--reset-phone",
+        action="store_true",
+        help="disconnect every paired phone, then exit unless --phone is given too",
+    )
+    return parser.parse_args(arguments)
+
+
+def _log_config() -> dict[str, Any]:
+    """uvicorn's own logging, with request paths cut down before they are written."""
+    config = copy.deepcopy(LOGGING_CONFIG)
+    config["filters"] = {"plain_paths": {"()": lambda: _log_plain_path}}
+    config["handlers"]["access"]["filters"] = ["plain_paths"]
+    return config
+
+
+def _log_plain_path(record: logging.LogRecord) -> bool:
+    """Keeps the pairing secret out of the access log: no query strings, and no refused
+    or unknown path, which may be a mistyped pairing link."""
+    if isinstance(record.args, tuple) and len(record.args) == 5:
+        client, method, target, http_version, status = record.args
+        path = str(target).split("?", 1)[0]
+        refused = isinstance(status, int) and 400 <= status < 500
+        if refused and path != PAIRING_PATH and not path.startswith("/api/"):
+            path = "[hidden]"
+        record.args = (client, method, path, http_version, status)
+    return True
 
 
 if __name__ == "__main__":

@@ -32,16 +32,29 @@ The app refuses any address except loopback, because it has no login: anyone who
 
 ## Acceptance criteria
 
-- [ ] Without `--phone`, the app is reachable only from the Mac
-- [ ] In phone mode, an unpaired device gets no book, chat or frontend data from any route, and cannot change anything
+- [x] Without `--phone`, the app is reachable only from the Mac
+- [x] In phone mode, an unpaired device gets no book, chat or frontend data from any route, and cannot change anything
 - [ ] Scanning the QR code once opens the app; it still opens the next evening after both were restarted
-- [ ] `--reset-phone` makes the old pairing stop working
-- [ ] The Mac's browser works unpaired in both modes
-- [ ] Requests with an unknown `Host` are refused
-- [ ] The secret does not appear in the address bar after pairing, or in the logs
-- [ ] The gate, pairing, reset and startup rules are tested through the HTTP API
-- [ ] README describes phone mode and that its traffic is not encrypted
+- [x] `--reset-phone` makes the old pairing stop working
+- [x] The Mac's browser works unpaired in both modes
+- [x] Requests with an unknown `Host` are refused
+- [x] The secret does not appear in the address bar after pairing, or in the logs
+- [x] The gate, pairing, reset and startup rules are tested through the HTTP API
+- [x] README describes phone mode and that its traffic is not encrypted
 
 ## Blocked by
 
 None
+## To check on the iPhone
+
+The Mac and the iPhone must be on the same Wi-Fi, with any VPN off.
+
+1. On the Mac, run `uv run read-with-me --phone`. If macOS asks about incoming connections, allow them.
+2. Before pairing, open `http://<name>.local:8000/` in Safari on the iPhone, using the name printed in the terminal. Only "Scan the QR code on your Mac" should show. If the page doesn't open at all, the name doesn't resolve: try `http://<IP address>:8000/` and note it here. The name could not be resolved from the agent's session on the Mac, so this step matters.
+3. Scan the QR code with the Camera app and open the link. The app should open, and the address bar should show no `/pair` and no `key`. Reload: it should still open.
+4. Open the printed IP address link on the phone. It should pair separately and open the app.
+5. **Home Screen icon**: in Safari, at the `.local` address, tap Share > Add to Home Screen, then open the app from the icon.
+   - The app opens: the icon shares or copies Safari's cookie. Close it, restart the Mac app and open the icon again to make sure it lasts.
+   - "Scan the QR code on your Mac" shows: the icon has its own cookies and can't be paired yet. Note it here. The follow-up is to let the pairing page accept a code.
+6. Quit the app with Ctrl+C and restart the iPhone. The next evening, start phone mode again and open the bookmark without scanning. The app should open.
+7. With the app still running, run `uv run read-with-me --reset-phone` in a second terminal and reload on the phone. "Scan the QR code on your Mac" should show. Restart phone mode and scan the new code to pair again.
