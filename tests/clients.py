@@ -7,6 +7,7 @@ from read_with_me.config import Config
 from read_with_me.pairing import Pairing
 from read_with_me.phone_network import PhoneNetwork
 
+APP_NAME = "read-with-me.local"
 MAC_NAME = "readers-mac.local"
 MAC_IP = "192.168.1.20"
 PHONE_IP = "192.168.1.50"

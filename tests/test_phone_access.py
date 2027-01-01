@@ -16,7 +16,7 @@ from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.keep_awake import KeepAwake
 from read_with_me.pairing import Pairing
-from tests.clients import MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
+from tests.clients import APP_NAME, MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
 from tests.fake_provider import FakeProvider
 from tests.fake_sleep import RecordingSleepBlocker
 from tests.pdf_fixtures import text_pdf
@@ -237,6 +237,7 @@ def test_an_unknown_host_is_refused_even_from_the_mac(app: FastAPI, host: str) -
 def test_an_unknown_host_is_refused_without_phone_mode(client: TestClient) -> None:
     assert client.get("/", headers={"Host": "evil.example"}).status_code == 403
     assert client.get("/", headers={"Host": MAC_NAME}).status_code == 403
+    assert client.get("/", headers={"Host": APP_NAME}).status_code == 403
     assert client.get("/", headers={"Host": "localhost:8000"}).status_code == 200
 
 
@@ -245,6 +246,15 @@ def test_an_unknown_host_is_refused_for_a_paired_phone(app: FastAPI, secret: str
     pair(phone, secret)
     assert phone.get("/api/books", headers={"Host": "evil.example"}).status_code == 403
     assert phone.get("/api/books", headers={"Host": MAC_NAME.upper() + ".:8000"}).status_code == 200
+
+
+@pytest.mark.parametrize("name", [APP_NAME, MAC_NAME])
+def test_a_phone_can_use_the_apps_name_and_the_macs_own(
+    app: FastAPI, secret: str, name: str
+) -> None:
+    phone = other_device(app, name)
+    pair(phone, secret)
+    assert phone.get("/api/books").status_code == 200
 
 
 @pytest.mark.parametrize("address", ["127.0.0.1", MAC_IP])

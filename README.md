@@ -10,6 +10,8 @@ uv run read-with-me
 
 uv creates the project's virtual environment with its own managed Python 3.12 (the system Python is never used), then the app starts on http://127.0.0.1:8000 and opens your browser.
 
+Only one copy can run on a port. To restart the app, or to switch phone mode on or off, first stop the running copy with Ctrl+C in its terminal.
+
 ## Read on your iPhone
 
 ```sh
@@ -19,7 +21,8 @@ uv run read-with-me --phone
 This starts **phone mode**: the app also listens on your home network and prints a QR code. Scan it with the iPhone's camera while both devices are on the same Wi-Fi. That pairs the phone, and the app opens in Safari.
 
 - You scan only once. The phone stays paired across restarts, and each use renews the pairing. Bookmark the page to return to it.
-- The QR code uses the Mac's `.local` name, which doesn't change. If the phone can't open it, use the printed link with the IP address. The phone pairs with each of the two addresses separately.
+- The QR code opens `read-with-me.local`, a name the app announces on your network while phone mode runs. It keeps working when the Mac's IP address changes. If the phone can't open it, use the printed link with the IP address. The phone pairs with each address separately.
+- If the name can't be used, for example because another Mac on the network has it, the start message says so and the QR code has the IP address instead. Scan again if that address changes.
 - Devices that aren't paired see only a page that explains how to pair. The Mac's own browser never needs pairing.
 - If macOS asks whether to accept incoming network connections, allow it.
 - To disconnect every phone, for example after losing one, run `uv run read-with-me --reset-phone`. It takes effect at once, even while the app is running. Then start phone mode again to get a new QR code.
