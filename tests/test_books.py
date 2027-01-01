@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from read_with_me.app import create_app
 from read_with_me.config import Config
+from tests.clients import mac_client
 from tests.pdf_fixtures import image_only_pdf, text_pdf
 
 PAGES = [
@@ -142,7 +143,7 @@ def test_last_page_is_saved_and_survives_a_restart(client: TestClient, config: C
 
     assert response.status_code == 200
     assert response.json()["last_page"] == 3
-    with TestClient(create_app(config)) as restarted:
+    with mac_client(create_app(config)) as restarted:
         assert restarted.get(f"/api/books/{book['id']}").json()["last_page"] == 3
 
 

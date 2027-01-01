@@ -7,6 +7,7 @@ from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.provider import Done, ProviderError, SessionStarted, TextDelta
 from tests.chat_helpers import add_book, ask, history, history_with_errors, new_chat, user_text
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 
 
@@ -33,7 +34,7 @@ def test_both_messages_persist_across_a_restart(
 
     ask(client, chat["id"], "What is a gradient?")
 
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         assert history(restarted, chat["id"]) == [
             ("user", "What is a gradient?", "complete"),
             ("assistant", "A gradient is a vector.", "complete"),
@@ -123,7 +124,7 @@ def test_with_web_search_on_the_assistant_may_read_the_book_and_the_web(
 def test_with_web_search_off_the_assistant_may_only_read_the_book(tmp_path: Path) -> None:
     provider = FakeProvider()
     config = Config(data_dir=tmp_path / "data", web_search=False)
-    with TestClient(create_app(config, provider=provider)) as client:
+    with mac_client(create_app(config, provider=provider)) as client:
         ask(client, new_chat(client, add_book(client)["id"])["id"])
 
     assert sorted(provider.last_request.allowed_tools) == ["Glob", "Grep", "Read"]
@@ -193,7 +194,7 @@ def test_a_failed_reply_and_its_kind_show_when_history_reloads_and_the_question_
     assert failed == [
         ("error", {"kind": "not_logged_in", "message": "Run `claude` and log in.", "reset_at": None})
     ]
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         reloaded = history_with_errors(restarted, chat["id"])
     assert reloaded == [
         ("user", "What is a gradient?", "complete", None),

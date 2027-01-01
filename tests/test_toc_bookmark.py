@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.storage import Storage
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 from tests.pdf_fixtures import contents_page, contents_page_without_page_numbers, text_pdf
 
@@ -118,7 +119,7 @@ def test_the_default_bookmark_persists_across_restart_and_goes_with_its_book(
     book = upload(client, ["Title", contents_page(), "Text"])
     [default] = bookmarks(client, book["id"])
 
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         assert bookmarks(restarted, book["id"]) == [default]
         assert restarted.delete(f"/api/books/{book['id']}").status_code == 204
         assert restarted.get(f"/api/books/{book['id']}/bookmarks").status_code == 404

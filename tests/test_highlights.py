@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from read_with_me.app import create_app
 from read_with_me.config import Config
 from tests.chat_helpers import add_book
+from tests.clients import mac_client
 from tests.fake_provider import FakeProvider
 
 LINE_1 = {"x": 0.1, "y": 0.2, "w": 0.5, "h": 0.02}
@@ -44,7 +45,7 @@ def test_a_highlight_keeps_its_page_lines_text_and_color_across_a_restart(
     assert created["rects"] == [LINE_1, LINE_2]
     assert created["text"] == "A gradient is a vector."
     assert created["color"] == "#ffe94d"
-    with TestClient(create_app(config, provider=FakeProvider())) as restarted:
+    with mac_client(create_app(config, provider=FakeProvider())) as restarted:
         assert list_highlights(restarted, book["id"]) == [created]
 
 

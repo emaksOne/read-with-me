@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from read_with_me.app import create_app
 from read_with_me.config import Config
+from tests.clients import mac_client
 from tests.pdf_fixtures import text_pdf
 
 
@@ -61,7 +62,7 @@ def test_renaming_a_chat_persists_across_a_restart(client: TestClient, config: C
     assert response.status_code == 200
     assert response.json()["title"] == "Backprop questions"
     assert response.json()["model"] == "sonnet"
-    with TestClient(create_app(config)) as restarted:
+    with mac_client(create_app(config)) as restarted:
         listed = restarted.get(f"/api/books/{book['id']}/chats").json()
     assert [c["title"] for c in listed] == ["Backprop questions"]
 
@@ -86,7 +87,7 @@ def test_each_chat_keeps_its_own_model(client: TestClient, config: Config) -> No
     assert response.status_code == 200
     assert response.json()["model"] == "opus"
     assert response.json()["title"] == "New chat"
-    with TestClient(create_app(config)) as restarted:
+    with mac_client(create_app(config)) as restarted:
         listed = restarted.get(f"/api/books/{book['id']}/chats").json()
     assert {c["id"]: c["model"] for c in listed} == {opus["id"]: "opus", default["id"]: "sonnet"}
 
@@ -102,7 +103,7 @@ def test_unknown_model_is_rejected(client: TestClient) -> None:
 
 def test_new_chats_use_the_configured_default_model(tmp_path: Path) -> None:
     config = Config(data_dir=tmp_path / "data", default_model="haiku")
-    with TestClient(create_app(config)) as client:
+    with mac_client(create_app(config)) as client:
         chat = new_chat(client, add_book(client)["id"])
 
     assert chat["model"] == "haiku"
@@ -136,7 +137,7 @@ def test_active_chat_is_remembered_per_book_across_a_restart(
         assert response.status_code == 200
         assert response.json()["active_chat_id"] == chat["id"]
 
-    with TestClient(create_app(config)) as restarted:
+    with mac_client(create_app(config)) as restarted:
         assert restarted.get(f"/api/books/{first_book['id']}").json()["active_chat_id"] == (
             first_active["id"]
         )
