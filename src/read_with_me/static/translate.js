@@ -89,12 +89,12 @@ export function storeTranslation(text, target, result, context = "") {
 
 // Context ---------------------------------------------------------------------
 
-/** The sentence a selected passage sits in, from the page's text layer (or the chat
- * message's text): the text between the previous and the next sentence end, cut to
+/** The sentence a selected passage sits in, from the page's text layer (or the
+ * paragraph in text mode, or the chat message's text): the text between the previous and the next sentence end, cut to
  * CONTEXT_MAX. Falls back to the passage. */
 export function sentenceAround(range, selectedText) {
   const layer = (range.startContainer.parentElement ?? range.startContainer)?.closest?.(
-    ".textLayer, .message-text",
+    ".textLayer, .text-block, .message-text",
   );
   if (!layer || !layer.contains(range.endContainer)) return selectedText;
   const before = document.createRange();
