@@ -14,11 +14,13 @@ from fastapi import FastAPI
 from read_with_me.__main__ import make_server, run
 from read_with_me.app import create_app
 from read_with_me.config import Config
+from read_with_me.keep_awake import KeepAwake
 from read_with_me.pairing import Pairing
 from read_with_me.phone_network import PhoneNetwork
 from read_with_me.provider import Done, TextDelta
 from tests.clients import MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
 from tests.fake_provider import FakeProvider, Pause
+from tests.fake_sleep import RecordingSleepBlocker
 from tests.pdf_fixtures import text_pdf
 
 
@@ -163,6 +165,16 @@ def test_phone_flag_listens_on_the_network_and_prints_working_links(
             assert 'id="library"' in other_device(app, host).get(link).text
 
 
+def test_phone_mode_says_what_keeps_the_mac_awake(
+    serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    start(base_env, serve, "--phone")
+
+    output = capsys.readouterr().out
+    assert "lid open" in output
+    assert "charger connected" in output
+
+
 def test_phone_mode_without_a_network_prints_only_the_name(
     serve: RecordingServe, base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -231,7 +243,8 @@ def test_server_keeps_the_secret_out_of_its_logs_and_ignores_proxy_headers(
     config = replace(config, phone=NETWORK)
     secret = Pairing(config.data_dir).secret()
     encoded = "".join(f"%{ord(character):02X}" for character in secret)
-    app = create_app(config, provider=FakeProvider())
+    keep_awake = KeepAwake(RecordingSleepBlocker())
+    app = create_app(config, provider=FakeProvider(), keep_awake=keep_awake)
 
     with running(app, config) as url, httpx2.Client(base_url=url) as mac:
         assert mac.get(f"/pair?key={secret}").status_code == 303

@@ -5,6 +5,7 @@
 // navigates with the viewer's own go-to-page (onGoToPage).
 
 import { errorMessage } from "./api.js";
+import { clearOnReturn, lost, onReturn, unreachable } from "./connection.js";
 
 const MAX_NAME_LENGTH = 60;
 
@@ -16,6 +17,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
   let bookId = null;
   let page = null; // the viewer's current page; null until a book has laid out
   let items = [];
+  let loaded = false; // whether items are the open book's
   let renamingId = null;
   let menu = null; // { element, anchor }
 
@@ -30,7 +32,8 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
     try {
       return await fetch(url, options);
     } catch {
-      showError("Could not reach the app.");
+      showError(`Could not load or save the bookmarks: ${unreachable()}`);
+      lost();
       return null;
     }
   }
@@ -46,6 +49,7 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
       return;
     }
     items = await response.json();
+    loaded = true;
     if (forBook === bookId) render();
   }
 
@@ -308,12 +312,18 @@ export function createBookmarks({ control, section, list, emptyNote, errorBox, o
 
   render();
 
+  clearOnReturn(errorBox);
+  onReturn(() => {
+    if (!loaded) load();
+  });
+
   return {
     setBook(newBookId) {
       if (newBookId === bookId) return;
       bookId = newBookId;
       page = null;
       items = [];
+      loaded = false;
       renamingId = null;
       showError(null);
       render();

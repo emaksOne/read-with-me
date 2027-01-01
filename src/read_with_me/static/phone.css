@@ -10,6 +10,8 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --bar-height: 48px;
+  /* connection.js sets it to its bar's height while it shows a message. */
+  --message-bar: 0px;
   font-size: 16px;
   /* Safari enlarges text in landscape otherwise. */
   -webkit-text-size-adjust: 100%;
@@ -44,13 +46,27 @@
   .icon-button svg { width: 24px; height: 24px; }
   .button { min-height: 40px; padding: 6px 16px; font-size: 16px; }
 
+  /* The message about the Mac (connection.js), above everything else. It is the part next
+     to the notch then, so the rest needs no room for that. */
+  &.has-message-bar { --safe-top: 0px; }
+  .connection-bar {
+    position: fixed;
+    top: var(--visible-top);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    min-height: 32px;
+    padding: env(safe-area-inset-top, 0px) calc(var(--safe-right) + 12px) 0 calc(var(--safe-left) + 12px);
+  }
+  .connection-bar .icon-button { height: 40px; margin: 0; }
+
   /* The book */
 
   .shell {
     display: block;
     position: fixed;
-    inset: 0 0 auto;
-    height: 100dvh;
+    inset: var(--message-bar) 0 auto;
+    height: calc(100dvh - var(--message-bar));
   }
   .viewer { height: 100%; }
   /* Clear of the notch when the phone is held sideways. */
@@ -127,10 +143,10 @@
 
   .library, .chat {
     position: fixed;
-    top: var(--visible-top);
+    top: calc(var(--visible-top) + var(--message-bar));
     left: 0;
     right: 0;
-    height: var(--visible-height);
+    height: calc(var(--visible-height) - var(--message-bar));
     border: 0;
     visibility: hidden;
     transition: transform 250ms ease-out, visibility 0s 250ms;
@@ -144,8 +160,8 @@
   .chat {
     --sheet-gap: calc(var(--safe-top) + var(--bar-height) + 16px);
     z-index: 30;
-    top: calc(var(--visible-top) + var(--sheet-gap));
-    height: calc(var(--visible-height) - var(--sheet-gap));
+    top: calc(var(--visible-top) + var(--message-bar) + var(--sheet-gap));
+    height: calc(var(--visible-height) - var(--message-bar) - var(--sheet-gap));
     border-radius: 14px 14px 0 0;
     transform: translateY(100%);
     /* The rules for a very low sheet, below, go by its own height. */

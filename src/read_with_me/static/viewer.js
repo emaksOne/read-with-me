@@ -7,6 +7,9 @@ import "./vendor/pdfjs/pdf.min.mjs";
 import {
   EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer, RenderingStates,
 } from "./vendor/pdfjs/pdf_viewer.mjs";
+import {
+  clearOnReturn, dataArrived, lost, onReturn, unpaired, unreachable,
+} from "./connection.js";
 import { createFindBar } from "./find.js";
 import { createColorPicker, createHighlights, lastColor, placePopup } from "./highlights.js";
 import { createChoiceMenu } from "./menu.js";
@@ -30,9 +33,10 @@ const PHONE_DRAWN_MARGIN = 2;
 
 /**
  * Persists the reader's current page, debounced: only the last page within
- * SAVE_DELAY_MS is sent. flush() sends a pending save right away. saved is the last
- * page the server is known to have, as { bookId, page }, for telling whether another
- * device moved on since; settled() waits for the save on its way.
+ * SAVE_DELAY_MS is sent. flush() sends a pending save right away. A save that got no
+ * answer stays pending, for the next flush(). saved is the last page the server is known
+ * to have, as { bookId, page }, for telling whether another device moved on since;
+ * settled() waits for the save on its way.
  */
 function createPageSaver() {
   let pending = null; // { bookId, page }
@@ -40,7 +44,8 @@ function createPageSaver() {
   let saved = null;
   let sending = Promise.resolve();
 
-  function send({ bookId, page }, { keepalive = false } = {}) {
+  function send(save, { keepalive = false } = {}) {
+    const { bookId, page } = save;
     sending = fetch(`/api/books/${bookId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -52,6 +57,8 @@ function createPageSaver() {
       })
       .catch(() => {
         // Losing a reading position is not worth interrupting the reader for.
+        lost();
+        pending ??= save;
       });
     return sending;
   }
@@ -564,6 +571,13 @@ export function createViewer(elements) {
   let pageToRestore = 1;
   // Page changes are the reader's own (and saved) only once the book is at its restored page.
   let readerOwnsPage = false;
+  // The zoom to open at, when not the full width.
+  let scaleToRestore = FIT_WIDTH;
+  // What the Mac's return has to repair: a book that didn't open, or one whose file
+  // stopped arriving or whose pages could not be drawn.
+  let failedBookId = null;
+  let fileComplete = false;
+  let drawingFailed = false;
 
   function showError(message) {
     errorBox.textContent = message ?? "";
@@ -587,7 +601,7 @@ export function createViewer(elements) {
   }
 
   eventBus.on("pagesinit", () => {
-    pdfViewer.currentScaleValue = FIT_WIDTH;
+    pdfViewer.currentScaleValue = scaleToRestore;
     pdfViewer.currentPageNumber = pageToRestore;
     showPage(pdfViewer.currentPageNumber);
     readerOwnsPage = true;
@@ -598,6 +612,10 @@ export function createViewer(elements) {
     showPage(pageNumber);
     if (readerOwnsPage) onPageChange(pageNumber);
     if (readerOwnsPage && openBookId !== null) saver.save(openBookId, pageNumber);
+  });
+
+  eventBus.on("pagerendered", ({ error }) => {
+    if (error && error.name !== "RenderingCancelledException") drawingFailed = true;
   });
 
   eventBus.on("scalechanging", ({ scale }) => {
@@ -691,8 +709,19 @@ export function createViewer(elements) {
 
   async function fetchBook(bookId) {
     const response = await fetch(`/api/books/${bookId}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+    }
     return response.json();
+  }
+
+  /** Why the book did not open. pdf.js reports a request without an answer as unknown. */
+  function openingError(error) {
+    if (error.status === 403) return unpaired();
+    const noAnswer = error instanceof TypeError || error.name === "UnknownErrorException";
+    return noAnswer
+      ? `This book could not be opened: ${unreachable()}`
+      : "This book could not be opened. The file may be missing or damaged.";
   }
 
   // Each open() bumps this; an open that finds it changed was superseded by a newer click.
@@ -717,6 +746,7 @@ export function createViewer(elements) {
     generation++; // any open() still in flight is superseded
     if (openBookId !== null) saver.discard(openBookId); // the book is gone; nothing to save
     openBookId = null;
+    failedBookId = null;
     unload();
     showError(null);
     toolbar.hidden = true;
@@ -726,10 +756,14 @@ export function createViewer(elements) {
     title.title = "";
   }
 
-  async function open(bookId) {
+  /** Opens the book where the reader left it, or at the given place ({ page, scale }). */
+  async function open(bookId, place = null) {
     if (bookId === openBookId) return;
     const current = ++generation;
     openBookId = bookId;
+    failedBookId = null;
+    fileComplete = false;
+    drawingFailed = false;
     // Only one book at a time.
     unload();
 
@@ -759,12 +793,17 @@ export function createViewer(elements) {
         wasmUrl: `${PDFJS_BASE}wasm/`,
         iccUrl: `${PDFJS_BASE}iccs/`,
       });
+      loadingTask.onProgress = dataArrived;
       const pdfDocument = await loadingTask.promise;
       if (current !== generation) return;
 
       pageInput.max = String(pdfDocument.numPages);
       pageCount.textContent = `/ ${pdfDocument.numPages}`;
-      pageToRestore = Math.min(Math.max(book.last_page, 1), pdfDocument.numPages);
+      pageToRestore = Math.min(Math.max(place?.page ?? book.last_page, 1), pdfDocument.numPages);
+      scaleToRestore = place?.scale ?? FIT_WIDTH;
+      pdfDocument.getDownloadInfo().then(() => {
+        if (current === generation) fileComplete = true;
+      });
       pdfViewer.setDocument(pdfDocument);
       linkService.setDocument(pdfDocument);
       highlights.load(bookId);
@@ -772,10 +811,28 @@ export function createViewer(elements) {
       if (current !== generation) return;
       console.error(error);
       openBookId = null; // clicking the book again retries
+      failedBookId = bookId;
       container.hidden = true;
-      showError("This book could not be opened. The file may be missing or damaged.");
+      showError(openingError(error));
+      lost();
     }
   }
+
+  clearOnReturn(errorBox);
+  onReturn(() => {
+    if (failedBookId !== null) {
+      open(failedBookId);
+    } else if (openBookId !== null && (!fileComplete || drawingFailed)) {
+      const bookId = openBookId;
+      const place = readerOwnsPage
+        ? { page: pdfViewer.currentPageNumber, scale: pdfViewer.currentScaleValue }
+        : null;
+      openBookId = null;
+      open(bookId, place);
+    } else {
+      followOtherDevice(); // also saves the page, if that failed
+    }
+  });
 
   async function pageContext() {
     const pdfDocument = pdfViewer.pdfDocument;

@@ -3,6 +3,8 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from read_with_me.config import Config
+from read_with_me.pairing import Pairing
 from read_with_me.phone_network import PhoneNetwork
 
 MAC_NAME = "readers-mac.local"
@@ -19,3 +21,9 @@ def mac_client(app: FastAPI, address: str = "127.0.0.1") -> TestClient:
 def other_device(app: FastAPI, host: str = MAC_NAME) -> TestClient:
     """A device on the Wi-Fi: a stranger until it opens the pairing link."""
     return TestClient(app, base_url=f"http://{host}:8000", client=(PHONE_IP, 50000))
+
+
+def paired_phone(app: FastAPI, config: Config) -> TestClient:
+    phone = other_device(app)
+    phone.get("/pair", params={"key": Pairing(config.data_dir).secret()})
+    return phone
