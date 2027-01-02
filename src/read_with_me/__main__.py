@@ -10,6 +10,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any
 
@@ -20,6 +21,7 @@ from uvicorn.config import LOGGING_CONFIG
 from read_with_me.app import create_app, end_open_requests
 from read_with_me.config import ENV_PREFIX, Config, StartupError
 from read_with_me.pairing import Pairing, PairingCode
+from read_with_me.phone_mode_log import writing_to
 from read_with_me.phone_network import (
     PAIRING_PATH,
     PhoneNetwork,
@@ -117,7 +119,9 @@ def run(
         )
         # Flushed, so it comes before the server's own output.
         print(instructions, flush=True)
-    serve(app, config)
+    log_file = config.data_dir / "logs" / "phone-mode.log"
+    with writing_to(log_file) if config.phone else nullcontext():
+        serve(app, config)
     return 0
 
 

@@ -96,12 +96,20 @@ def _artifact_title(artifact: Artifact) -> str:
 
 class ChatService:
     def __init__(
-        self, storage: Storage, provider: ChatProvider, books_dir: Path, *, web_search: bool
+        self,
+        storage: Storage,
+        provider: ChatProvider,
+        books_dir: Path,
+        *,
+        web_search: bool,
+        on_reply_change: Callable[[bool], None],
     ) -> None:
+        """on_reply_change is told True when a reply starts and False when it ends."""
         self._storage = storage
         self._provider = provider
         self._books_dir = books_dir
         self._allowed_tools = BOOK_TOOLS + WEB_TOOLS if web_search else BOOK_TOOLS
+        self._on_reply_change = on_reply_change
         self._latest: _Reply | None = None
 
     def send(
@@ -255,11 +263,13 @@ class ChatService:
                     ProviderError("other", "Something went wrong while answering. Please try again.")
                 )
             events.put_nowait(None)
+            self._on_reply_change(False)
 
         # No await since the busy check, so no other send can slip in between.
         task = asyncio.create_task(run(), name=f"reply-to-chat-{chat.id}")
         task.add_done_callback(ended)
         self._latest = _Reply(chat.id, task)
+        self._on_reply_change(True)
         return _relay(events)
 
     @property

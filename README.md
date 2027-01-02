@@ -66,6 +66,18 @@ When the phone can't reach the Mac, it says "Your Mac is asleep or phone mode is
 
 Without `--phone`, the app can be reached only from the Mac.
 
+### What happened overnight
+
+Phone mode keeps a log in `data/logs/phone-mode.log` (in `READ_WITH_ME_DATA_DIR`, if you set it). It says when and why the Mac was kept awake or let go, when the phone was active, when a reply ran, and when the Mac was probably asleep. Each line has the local time. The file is kept across restarts, and older lines move to `phone-mode.log.1` to `.3`. It holds no book titles, chat text, addresses or pairing codes.
+
+"Probably asleep" is a guess: the app only notices that time has passed. To compare it with the Mac's own record, which has the same local times, run:
+
+```sh
+pmset -g log | grep -E " (Sleep|Wake|DarkWake) +"
+```
+
+A `phone mode started` line with no `phone mode stopped` line before it means that the previous run crashed or was killed.
+
 ## Configuration
 
 Set any of these environment variables:

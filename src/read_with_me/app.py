@@ -65,7 +65,11 @@ def create_app(
         )
         app.state.text_mode = text_mode
         chat_service = ChatService(
-            storage, chat_provider, app.state.books_dir, web_search=config.web_search
+            storage,
+            chat_provider,
+            app.state.books_dir,
+            web_search=config.web_search,
+            on_reply_change=awake.reply_changed if awake else lambda in_progress: None,
         )
         app.state.chat_service = chat_service
         app.state.keep_awake = awake

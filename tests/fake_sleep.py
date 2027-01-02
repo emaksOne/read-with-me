@@ -14,9 +14,13 @@ class FakeClock:
         self._reads += 1
         return self._now
 
+    def jump(self, *, minutes: float) -> None:
+        """Moves the clock without waiting for the app to notice."""
+        self._now += minutes * 60
+
     def advance(self, *, minutes: float) -> None:
         """Moves the clock and returns once the app has noticed by itself, with no request."""
-        self._now += minutes * 60
+        self.jump(minutes=minutes)
         # The app acts on each reading before it takes the next, so after two of them it
         # has acted on the new time at least once.
         enough = self._reads + 2
@@ -32,6 +36,10 @@ class RecordingSleepBlocker:
     def __init__(self) -> None:
         self.holding = False
         self.ever_held = False
+
+    @property
+    def pid(self) -> int | None:
+        return 4321 if self.holding else None
 
     def hold(self) -> None:
         self.holding = self.ever_held = True

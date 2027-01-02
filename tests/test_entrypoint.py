@@ -1,3 +1,4 @@
+import errno
 import re
 import socket
 import threading
@@ -5,6 +6,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import httpx2
@@ -16,10 +18,20 @@ from read_with_me.app import create_app
 from read_with_me.config import Config
 from read_with_me.keep_awake import KeepAwake
 from read_with_me.pairing import Pairing, PairingCode
+from read_with_me.phone_mode_log import events, writing_to
 from read_with_me.phone_network import PhoneNetwork
 from read_with_me.provider import Done, TextDelta
 from read_with_me.text_mode.converter import CONVERTER_VERSION
-from tests.clients import APP_NAME, MAC_IP, MAC_NAME, NETWORK, mac_client, other_device
+from tests.clients import (
+    APP_NAME,
+    MAC_IP,
+    MAC_NAME,
+    NETWORK,
+    PHONE_IP,
+    mac_client,
+    other_device,
+    paired_phone,
+)
 from tests.fake_provider import FakeProvider, Pause
 from tests.fake_sleep import RecordingSleepBlocker
 from tests.pdf_fixtures import drawn_pdf, text_pdf
@@ -295,6 +307,105 @@ def test_a_second_start_on_the_same_port_is_refused(
     assert str(port) in message
     assert "Ctrl+C" in message
     assert "READ_WITH_ME_PORT" in message
+
+
+# --- The phone mode log
+
+
+class ServeOnce:
+    """Runs the app's start and stop, with a paired phone's visit in between, and keeps the
+    secrets that must not be logged."""
+
+    def __init__(self) -> None:
+        self.private: list[str] = [PHONE_IP, MAC_IP, APP_NAME, MAC_NAME]
+
+    def __call__(self, app: FastAPI, config: Config) -> None:
+        secret = Pairing(config.data_dir).secret()
+        with mac_client(app) as browser:
+            phone = paired_phone(app, config)
+            phone.portal = browser.portal
+            self.private += [secret, *phone.cookies.values()]
+            assert phone.post("/api/phone/heartbeat").json()["phone"] is True
+
+
+def phone_log_path(env: dict[str, str]) -> Path:
+    return Path(env["READ_WITH_ME_DATA_DIR"]) / "logs" / "phone-mode.log"
+
+
+def test_phone_mode_log_survives_a_restart_and_holds_nothing_private(
+    base_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    serve = ServeOnce()
+    for _ in range(2):
+        assert run(
+            base_env, ["--phone"], serve=serve, join_network=lambda: NETWORK,
+            is_listening=lambda host, port: False,
+        ) == 0
+        serve.private.append(printed_code(capsys.readouterr().out))
+
+    log = phone_log_path(base_env).read_text()
+    assert log.count("phone mode started") == 2
+    assert log.count("phone active") == 2
+    assert log.count("phone mode stopped normally") == 2
+    for private in serve.private:
+        assert private not in log
+        assert private.replace(" ", "") not in log
+
+
+def test_a_normal_start_writes_no_log(serve: RecordingServe, base_env: dict[str, str]) -> None:
+    start(base_env, serve)
+    assert not phone_log_path(base_env).parent.exists()
+
+
+def test_a_log_that_cant_be_opened_warns_once_and_the_app_runs(
+    base_env: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    phone_log_path(base_env).mkdir(parents=True)  # a folder where the file should be
+    serve = ServeOnce()
+
+    assert run(
+        base_env, ["--phone"], serve=serve, join_network=lambda: NETWORK,
+        is_listening=lambda host, port: False,
+    ) == 0
+
+    assert len(serve.private) > 4
+    assert len([r for r in caplog.records if "phone-mode.log" in r.getMessage()]) == 1
+
+
+@contextmanager
+def full_disk() -> Iterator[None]:
+    """Nothing can be written to an open log file any more."""
+
+    def refuse(handler: RotatingFileHandler) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(RotatingFileHandler, "flush", refuse, raising=False)
+        yield
+
+
+def test_a_log_that_stops_being_writable_warns_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "logs" / "phone-mode.log"
+    with writing_to(path), full_disk():
+        events.info("one")
+        events.info("two")
+
+    assert len([r for r in caplog.records if "phone-mode.log" in r.getMessage()]) == 1
+    assert "Traceback" not in capfd.readouterr().err
+
+
+def test_the_log_is_limited_to_four_files_of_1_mb(tmp_path: Path) -> None:
+    path = tmp_path / "logs" / "phone-mode.log"
+    with writing_to(path):
+        for _ in range(60):
+            events.info("x" * 100_000)
+    files = sorted(path.parent.iterdir())
+    assert [file.name for file in files] == ["phone-mode.log"] + [
+        f"phone-mode.log.{n}" for n in (1, 2, 3)
+    ]
+    assert all(file.stat().st_size <= 1_000_000 for file in files)
 
 
 # --- The real server
